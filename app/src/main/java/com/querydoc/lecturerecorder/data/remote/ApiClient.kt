@@ -298,6 +298,26 @@ data class TeacherInviteCreated(
     val acceptUrl: String,
 )
 
+/** Прогресс одного студента в группе — для экрана «Прогресс». */
+data class GroupMemberProgress(
+    val id: String,
+    val name: String,
+    val attempts: Int,
+    val accuracy: Int,
+    val conspects: Int,
+    val readiness: String,
+    val lastActivity: String?,
+    val weakSubjects: List<Pair<String, Int>>,
+)
+
+/** Сводка по группе для владельца и преподавателя. */
+data class GroupProgress(
+    val activeStudents: Int,
+    val totalConspects: Int,
+    val averageAccuracy: Int,
+    val members: List<GroupMemberProgress>,
+)
+
 data class GroupLibraryItem(
     val id: String,
     val title: String,
@@ -1342,6 +1362,58 @@ class ApiClient(context: Context) {
                 )
             }
             ApiResult.Ok(items)
+        }
+    }
+
+    suspend fun teacherGroupProgress(groupId: String): ApiResult<GroupProgress> = withContext(Dispatchers.IO) {
+        if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val request = Request.Builder().url("$baseUrl/api/teacher/groups").get().build()
+        val response = execute(request) ?: return@withContext networkFailure()
+        response.use { response ->
+            val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+            if (!response.isSuccessful || json == null) {
+                return@use ApiResult.Failure(response.code, "", "Не удалось загрузить прогресс группы", response.code >= 500)
+            }
+            val groups = json.optJSONArray("groups") ?: JSONArray()
+            var target: JSONObject? = null
+            for (index in 0 until groups.length()) {
+                val item = groups.optJSONObject(index) ?: continue
+                if (item.optString("id") == groupId) { target = item; break }
+            }
+            if (target == null) {
+                return@use ApiResult.Failure(404, "not_found", "Группа не найдена", false)
+            }
+            val stats = target.optJSONObject("stats")
+            val membersArray = target.optJSONArray("members") ?: JSONArray()
+            val members = (0 until membersArray.length()).mapNotNull { index ->
+                val item = membersArray.optJSONObject(index) ?: return@mapNotNull null
+                val subjectsArray = item.optJSONArray("subjects") ?: JSONArray()
+                val weak = (0 until subjectsArray.length()).mapNotNull { subjectIndex ->
+                    val subject = subjectsArray.optJSONObject(subjectIndex) ?: return@mapNotNull null
+                    val accuracy = subject.optInt("accuracy", -1)
+                    val attempts = subject.optInt("attempts", 0)
+                    if (attempts < 3 || accuracy < 0 || accuracy >= 60) return@mapNotNull null
+                    subject.optString("name").takeIf { it.isNotBlank() }?.let { name -> name to accuracy }
+                }
+                GroupMemberProgress(
+                    id = item.optString("id"),
+                    name = item.optString("name").ifBlank { "Студент" },
+                    attempts = item.optInt("attempts", 0),
+                    accuracy = item.optInt("accuracy", 0),
+                    conspects = item.optInt("conspects", 0),
+                    readiness = item.optString("readiness"),
+                    lastActivity = item.optString("lastActivity").takeIf { it.isNotBlank() },
+                    weakSubjects = weak,
+                )
+            }
+            ApiResult.Ok(
+                GroupProgress(
+                    activeStudents = stats?.optInt("activeStudents", 0) ?: 0,
+                    totalConspects = stats?.optInt("totalConspects", 0) ?: 0,
+                    averageAccuracy = stats?.optInt("averageAccuracy", 0) ?: 0,
+                    members = members,
+                ),
+            )
         }
     }
 

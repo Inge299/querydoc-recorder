@@ -362,6 +362,9 @@ fun GroupLibraryScreen(
         ) {
             TabPill("Библиотека", tab == "library", Modifier.weight(1f)) { tab = "library" }
             TabPill("Предметы", tab == "subjects", Modifier.weight(1f)) { tab = "subjects" }
+            if (isOwner || group.role == "teacher") {
+                TabPill("Прогресс", tab == "progress", Modifier.weight(1f)) { tab = "progress" }
+            }
         }
 
         if (isOwner) {
@@ -452,6 +455,8 @@ fun GroupLibraryScreen(
                 onOpen = { selectedItem = it },
                 onDelete = { pendingDelete = it },
             )
+        } else if (tab == "progress") {
+            GroupProgressTab(api = api, groupId = group.id)
         } else {
             SubjectsTab(
                 subjects = groupSubjects,
