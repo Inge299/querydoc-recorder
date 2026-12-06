@@ -342,6 +342,15 @@ fun GroupLibraryScreen(
                     Text("Пригласить", style = MaterialTheme.typography.labelMedium, color = GroupAccent)
                 }
             }
+
+        if (group.role != "owner") {
+            Text(
+                "Приглашать преподавателей может владелец группы — попросите его добавить коллег.",
+                style = MaterialTheme.typography.labelSmall,
+                color = GroupMuted,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
         }
 
         Row(
