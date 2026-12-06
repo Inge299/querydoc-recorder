@@ -12,6 +12,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.draw.clip
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +65,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +117,7 @@ private val GroupAccent = Color(0xFF4338CA)
 private val GroupCanvas = Color(0xFFF4F6FB)
 private val GroupPaper = Color(0xFFFFFFFF)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupLibraryScreen(
     api: ApiClient,
@@ -124,6 +135,8 @@ fun GroupLibraryScreen(
     var selectedGroupSubjectId by remember { mutableStateOf("") }
     var conspects by remember { mutableStateOf<List<ConspectSummary>>(emptyList()) }
     var showShare by remember { mutableStateOf(false) }
+    var shareQuery by remember { mutableStateOf("") }
+    var shareSelected by remember { mutableStateOf(setOf<String>()) }
     var shareBusy by remember { mutableStateOf(false) }
     var selectedItem by remember { mutableStateOf<GroupLibraryItem?>(null) }
     var pendingDelete by remember { mutableStateOf<GroupLibraryItem?>(null) }
@@ -310,6 +323,9 @@ fun GroupLibraryScreen(
             if (tab == "library") {
                 IconButton(onClick = {
                     loadConspects()
+                    shareQuery = ""
+                    shareSelected = emptySet()
+                    selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
                     showShare = true
                 }) {
                     Icon(Icons.Filled.Add, contentDescription = "Добавить конспект", tint = GroupAccent)
@@ -419,6 +435,9 @@ fun GroupLibraryScreen(
                 onFilter = { filterSubjectId = it },
                 onAdd = {
                     loadConspects()
+                    shareQuery = ""
+                    shareSelected = emptySet()
+                    selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
                     showShare = true
                 },
                 onOpen = { selectedItem = it },
@@ -444,85 +463,224 @@ fun GroupLibraryScreen(
     }
 
     if (showShare) {
-        AlertDialog(
+        // Нижняя панель вместо AlertDialog: раньше каждый конспект публиковался
+        // по первому тапу (без выбора и подтверждения), а список был плоским.
+        val publishedIds = items.map { it.sourceSessionId }.filter { it.isNotBlank() }.toSet()
+        val query = shareQuery.trim().lowercase(Locale.getDefault())
+        val visible = conspects.filter { conspect ->
+            query.isEmpty() ||
+                conspect.title.lowercase(Locale.getDefault()).contains(query) ||
+                conspect.subject.lowercase(Locale.getDefault()).contains(query)
+        }
+        val grouped = visible.groupBy { shareMonthLabel(it.completedAt) }
+        val selectedToShare = visible.filter { it.sessionId in shareSelected && it.sessionId !in publishedIds }
+
+        ModalBottomSheet(
             onDismissRequest = { if (!shareBusy) showShare = false },
-            title = { Text("Добавить конспект") },
-            text = {
-                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            containerColor = GroupPaper,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+            ) {
+                Text(
+                    "Добавить конспект",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = GroupInk,
+                )
+                Text(
+                    "Групповая копия; личный конспект останется у вас.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GroupMuted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+
+                if (groupSubjects.isEmpty()) {
                     Text(
-                        "Будет добавлена групповая копия. Личный конспект останется у вас.",
+                        "Сначала добавьте предмет на вкладке «Предметы».",
                         style = MaterialTheme.typography.bodySmall,
-                        color = GroupMuted,
+                        color = Color(0xFFB45309),
+                        modifier = Modifier.padding(top = 10.dp),
                     )
-                    if (groupSubjects.isNotEmpty()) {
-                        Text(
-                            "Предмет группы",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF475569),
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .padding(vertical = 6.dp)
-                                .horizontalScroll(rememberScrollState()),
-                        ) {
-                            groupSubjects.forEach { subject ->
-                                FilterChip(
-                                    selected = selectedGroupSubjectId == subject.id,
-                                    onClick = { selectedGroupSubjectId = subject.id },
-                                    label = { Text(subject.name) },
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            "Сначала добавьте предмет на вкладке «Предметы».",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB45309),
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-                    if (conspects.isEmpty()) {
-                        Text(
-                            "У вас пока нет конспектов для добавления.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = GroupMuted,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-                    conspects.forEach { conspect ->
-                        TextButton(
-                            enabled = !shareBusy,
-                            onClick = {
-                                shareBusy = true
-                                scope.launch {
-                                    when (val result = api.shareConspectToGroup(group.id, conspect.sessionId, selectedGroupSubjectId)) {
-                                        is ApiResult.Ok -> {
-                                            showShare = false
-                                            actionMessage = "Конспект добавлен в библиотеку группы."
-                                            load()
-                                        }
-                                        is ApiResult.Failure -> error = result.message
-                                    }
-                                    shareBusy = false
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                conspect.title.ifBlank { "Конспект" },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = GroupInk,
+                } else {
+                    Text(
+                        "Предмет группы",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF475569),
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .padding(vertical = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                    ) {
+                        groupSubjects.forEach { subject ->
+                            FilterChip(
+                                selected = selectedGroupSubjectId == subject.id,
+                                onClick = { selectedGroupSubjectId = subject.id },
+                                label = { Text(subject.name) },
                             )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !shareBusy, onClick = { showShare = false }) { Text("Закрыть") }
-            },
-        )
+
+                OutlinedTextField(
+                    value = shareQuery,
+                    onValueChange = { shareQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("Найти конспект") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                )
+
+                if (conspects.isEmpty()) {
+                    Text(
+                        "У вас пока нет конспектов для добавления.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GroupMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                } else if (visible.isEmpty()) {
+                    Text(
+                        "Ничего не найдено по запросу «$shareQuery».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GroupMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .padding(top = 4.dp),
+                    ) {
+                        grouped.forEach { (month, monthItems) ->
+                            item(key = "month-$month") {
+                                Text(
+                                    month.uppercase(Locale.getDefault()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GroupMuted,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                )
+                            }
+                            items(monthItems, key = { it.sessionId }) { conspect ->
+                                val published = conspect.sessionId in publishedIds
+                                val checked = conspect.sessionId in shareSelected
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !published && !shareBusy) {
+                                            shareSelected = if (checked) {
+                                                shareSelected - conspect.sessionId
+                                            } else {
+                                                shareSelected + conspect.sessionId
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        enabled = !published && !shareBusy,
+                                        onCheckedChange = {
+                                            shareSelected = if (checked) {
+                                                shareSelected - conspect.sessionId
+                                            } else {
+                                                shareSelected + conspect.sessionId
+                                            }
+                                        },
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            conspect.title.ifBlank { "Конспект" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (published) GroupMuted else GroupInk,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            listOfNotNull(
+                                                shareDateLabel(conspect.completedAt).takeIf { it.isNotBlank() },
+                                                conspect.subject.takeIf { it.isNotBlank() },
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GroupMuted,
+                                        )
+                                    }
+                                    if (published) {
+                                        Text(
+                                            "в библиотеке",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GroupAccent,
+                                            modifier = Modifier.padding(start = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val selectedCount = selectedToShare.size
+                Button(
+                    onClick = {
+                        val target = selectedToShare
+                        if (target.isEmpty()) return@Button
+                        shareBusy = true
+                        scope.launch {
+                            var added = 0
+                            var failure = ""
+                            target.forEach { conspect ->
+                                when (val result = api.shareConspectToGroup(group.id, conspect.sessionId, selectedGroupSubjectId)) {
+                                    is ApiResult.Ok -> added += 1
+                                    is ApiResult.Failure -> if (failure.isBlank()) failure = result.message
+                                }
+                            }
+                            shareBusy = false
+                            if (added > 0) {
+                                shareSelected = emptySet()
+                                showShare = false
+                                actionMessage = if (added == 1) {
+                                    "Конспект добавлен в библиотеку группы."
+                                } else {
+                                    "Добавлено конспектов: $added"
+                                }
+                                load()
+                            }
+                            if (failure.isNotBlank()) error = failure
+                        }
+                    },
+                    enabled = !shareBusy && selectedCount > 0 && selectedGroupSubjectId.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GroupAccent),
+                ) {
+                    if (shareBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                    } else {
+                        Text(
+                            when {
+                                selectedGroupSubjectId.isBlank() -> "Выберите предмет"
+                                selectedCount > 0 -> "Добавить ($selectedCount)"
+                                else -> "Выберите конспекты"
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     pendingDelete?.let { item ->
@@ -1497,4 +1655,26 @@ private fun InviteChoice(
         }
         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
     }
+}
+
+/** Дата конспекта в панели выбора: «4 декабря, 14:30». */
+private fun shareDateLabel(value: String): String {
+    if (value.isBlank()) return ""
+    return runCatching {
+        val instant = Instant.parse(value)
+        DateTimeFormatter.ofPattern("d MMMM, HH:mm", Locale("ru"))
+            .withZone(ZoneId.systemDefault())
+            .format(instant)
+    }.getOrElse { "" }
+}
+
+/** Заголовок группы списка: «ноябрь 2026». */
+private fun shareMonthLabel(value: String): String {
+    if (value.isBlank()) return "Без даты"
+    return runCatching {
+        val instant = Instant.parse(value)
+        DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))
+            .withZone(ZoneId.systemDefault())
+            .format(instant)
+    }.getOrElse { "Без даты" }
 }
