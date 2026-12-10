@@ -363,7 +363,7 @@ fun GroupLibraryScreen(
             TabPill("Библиотека", tab == "library", Modifier.weight(1f)) { tab = "library" }
             TabPill("Предметы", tab == "subjects", Modifier.weight(1f)) { tab = "subjects" }
             if (isOwner || group.role == "teacher") {
-                TabPill("Прогресс", tab == "progress", Modifier.weight(1f)) { tab = "progress" }
+                TabPill("Активность", tab == "progress", Modifier.weight(1f)) { tab = "progress" }
             }
         }
 
