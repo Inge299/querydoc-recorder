@@ -144,7 +144,7 @@ fun StudyKitScreen(
                             Column {
                                 Text("Проверьте себя", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "5 вопросов и короткий чек-лист по этой лекции",
+                                    "${kit!!.questions.size} вопросов и короткий чек-лист по этой лекции",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF64748B),
                                 )

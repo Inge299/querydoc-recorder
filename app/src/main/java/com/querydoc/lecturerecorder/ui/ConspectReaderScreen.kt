@@ -333,7 +333,7 @@ fun ConspectReaderScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Filled.School, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("  Проверить себя: 5 вопросов")
+                        Text("  Проверить себя")
                     }
                     Spacer(Modifier.height(24.dp))
                 }
