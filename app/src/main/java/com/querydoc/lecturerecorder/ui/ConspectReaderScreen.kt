@@ -97,7 +97,9 @@ import com.querydoc.lecturerecorder.data.remote.LectureCitation
 import com.querydoc.lecturerecorder.data.remote.QaHistoryTurn
 import com.querydoc.lecturerecorder.data.local.AudioBookmark
 import com.querydoc.lecturerecorder.data.local.LocalAccountStore
+import com.querydoc.lecturerecorder.data.local.ReadingPositionStore
 import com.querydoc.lecturerecorder.work.ConspectCache
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -118,6 +120,7 @@ fun ConspectReaderScreen(
 ) {
     val context = LocalContext.current
     val owner = LocalAccountStore.current(context)
+    val conspectScrollState = rememberScrollState()
     val isDocument = sourceType == "pdf" || sourceType == "docx" || sourceType == "transcript"
     var markdown by remember { mutableStateOf(initialMarkdown.orEmpty()) }
     var loading by remember { mutableStateOf(markdown.isBlank()) }
@@ -137,6 +140,7 @@ fun ConspectReaderScreen(
     var collapsedSections by remember(sessionId) { mutableStateOf(emptySet<String>()) }
     var bodyScale by remember(sessionId) { mutableFloatStateOf(1f) }
     var scrollTarget by remember { mutableStateOf<String?>(null) }
+    var positionRestored by remember(sessionId) { mutableStateOf(false) }
 
     LaunchedEffect(sessionId) {
         Analytics.track(context, "conspect_open")
@@ -149,6 +153,15 @@ fun ConspectReaderScreen(
     DisposableEffect(sessionId) {
         val startedAt = System.currentTimeMillis()
         onDispose {
+            val max = conspectScrollState.maxValue
+            if (max > 0) {
+                ReadingPositionStore.save(
+                    context,
+                    sessionId,
+                    owner,
+                    conspectScrollState.value.toFloat() / max.toFloat(),
+                )
+            }
             val seconds = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
             Analytics.track(context, "conspect_read", mapOf("sessionId" to sessionId, "seconds" to seconds.toString()))
         }
@@ -171,6 +184,32 @@ fun ConspectReaderScreen(
             }
         }
         loading = false
+    }
+
+    LaunchedEffect(sessionId, loading, markdown) {
+        if (loading || markdown.isBlank() || positionRestored) return@LaunchedEffect
+        delay(180)
+        val saved = ReadingPositionStore.get(context, sessionId, owner)
+        if (saved != null && conspectScrollState.maxValue > 0) {
+            conspectScrollState.scrollTo((saved * conspectScrollState.maxValue).toInt())
+        }
+        positionRestored = true
+    }
+
+    LaunchedEffect(sessionId, tab) {
+        if (tab != 0) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            val max = conspectScrollState.maxValue
+            if (max > 0) {
+                ReadingPositionStore.save(
+                    context,
+                    sessionId,
+                    owner,
+                    conspectScrollState.value.toFloat() / max.toFloat(),
+                )
+            }
+        }
     }
 
     LaunchedEffect(tab, transcriptReload) {
@@ -222,6 +261,15 @@ fun ConspectReaderScreen(
         tab = nextTab
     }
     fun closeReader() {
+        val max = conspectScrollState.maxValue
+        if (max > 0) {
+            ReadingPositionStore.save(
+                context,
+                sessionId,
+                owner,
+                conspectScrollState.value.toFloat() / max.toFloat(),
+            )
+        }
         pauseIfLeavingAudio(-1)
         onBack()
     }
@@ -356,7 +404,7 @@ fun ConspectReaderScreen(
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(conspectScrollState)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Box(
@@ -920,6 +968,7 @@ private fun AudioTabContent(
     }
     val context = LocalContext.current
     val owner = LocalAccountStore.current(context)
+    val conspectScrollState = rememberScrollState()
     var bookmarks by remember(sessionId) { mutableStateOf(BookmarkStore.list(context, sessionId)) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
     var bookmarkLabel by remember { mutableStateOf("") }

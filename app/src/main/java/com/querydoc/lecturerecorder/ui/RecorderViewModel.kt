@@ -32,6 +32,7 @@ import com.querydoc.lecturerecorder.recording.RecordingLimitStore
 import com.querydoc.lecturerecorder.recording.AudioStorageStore
 import com.querydoc.lecturerecorder.recording.RecordingTelemetry
 import com.querydoc.lecturerecorder.work.ConspectCache
+import com.querydoc.lecturerecorder.data.local.ReadingPositionStore
 import com.querydoc.lecturerecorder.work.ConspectScheduler
 import com.querydoc.lecturerecorder.work.UploadScheduler
 import kotlinx.coroutines.Dispatchers
@@ -776,6 +777,7 @@ class RecorderViewModel(
             StudyProgressStore.clear(app, sessionId)
             PlaybackPositionStore.clear(app, sessionId)
             ConspectCache.remove(app, sessionId)
+            ReadingPositionStore.clear(app, sessionId)
             recordingsById = recordingsById - sessionId
             _state.update {
                 it.copy(
