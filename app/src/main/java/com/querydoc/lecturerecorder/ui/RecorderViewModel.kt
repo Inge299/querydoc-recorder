@@ -32,6 +32,8 @@ import com.querydoc.lecturerecorder.recording.RecordingLimitStore
 import com.querydoc.lecturerecorder.recording.AudioStorageStore
 import com.querydoc.lecturerecorder.recording.RecordingTelemetry
 import com.querydoc.lecturerecorder.work.ConspectCache
+import com.querydoc.lecturerecorder.work.ConspectScheduler
+import com.querydoc.lecturerecorder.work.UploadScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -88,6 +90,8 @@ class RecorderViewModel(
 
     private var recordingsById: Map<String, RecordingListItem> = emptyMap()
     private var serverConspectDetails: Map<String, com.querydoc.lecturerecorder.data.remote.SessionProgress>? = null
+    private val autoConspectRequested = mutableSetOf<String>()
+    private val autoReuploadRequested = mutableSetOf<String>()
     private val audioCacheJobs = mutableMapOf<String, Job>()
     private var statusRefreshJob: Job? = null
     private var elapsedJob: Job? = null
@@ -494,6 +498,7 @@ class RecorderViewModel(
 
     fun requestConspect(sessionId: String) {
         if (!conspectJobs.add(sessionId)) return
+        autoConspectRequested.add(sessionId)
         val cached = ConspectCache.get(app, sessionId, currentQueueOwner())
         _state.update {
             it.copy(
@@ -866,11 +871,42 @@ class RecorderViewModel(
                 is ApiResult.Ok -> {
                     serverConspectDetails = statuses.value.associateBy { it.sessionId }
                     updateRecordings(items)
+                    val statusById = statuses.value.associateBy { it.sessionId }
+                    val localSessions = items.groupBy { item ->
+                        parseMetadataValue(item.metadataJson, "sessionId")
+                    }
+                    var autoEnqueued = false
+                    var reuploadScheduled = false
+                    localSessions.forEach { (sessionId, sessionItems) ->
+                        if (sessionId == null) return@forEach
+                        val localUploaded = sessionItems.isNotEmpty() &&
+                            sessionItems.all { it.status == UploadStatus.UPLOADED }
+                        val status = statusById[sessionId]
+                        if (localUploaded && (status == null || status.uploadedChunks == 0) &&
+                            autoReuploadRequested.add(sessionId)
+                        ) {
+                            val now = System.currentTimeMillis()
+                            sessionItems.forEach { item ->
+                                dao.updateStatus(item.id, UploadStatus.PENDING, 0, now)
+                            }
+                            autoConspectRequested.remove(sessionId)
+                            UploadScheduler.enqueue(app)
+                            reuploadScheduled = true
+                        }
+                    }
+                    statuses.value.forEach { status ->
+                        val uploaded = status.totalChunks > 0 && status.uploadedChunks >= status.totalChunks
+                        val notStarted = status.conspectStatus.isBlank() || status.conspectStatus == "not_started"
+                        if (uploaded && notStarted && autoConspectRequested.add(status.sessionId)) {
+                            ConspectScheduler.enqueue(app, status.sessionId, force = true)
+                            autoEnqueued = true
+                        }
+                    }
                     val hasPending = statuses.value.any {
                         it.conspectStatus == "queued" || it.conspectStatus == "running" ||
                             it.uploadedChunks < it.totalChunks
                     }
-                    if (hasPending) scheduleStatusRefresh()
+                    if (hasPending || autoEnqueued || reuploadScheduled) scheduleStatusRefresh()
                 }
                 is ApiResult.Failure -> Unit
             }
