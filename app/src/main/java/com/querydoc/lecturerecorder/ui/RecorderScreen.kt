@@ -187,9 +187,8 @@ fun RecorderScreen(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val sectionShape = RoundedCornerShape(14.dp)
     val activeRecording = uiState.isRecording || uiState.isRecordingPaused
-    val latestRecording = uiState.recordings.firstOrNull()
-    val uploadedSeconds = (latestRecording?.uploadedDurationMs ?: 0L) / 1000L
-    val recognizedSeconds = latestRecording?.recognizedSeconds ?: 0L
+    val displayedRecording = uiState.recordings.firstOrNull { it.id == uiState.activeSessionId }
+        ?: if (!activeRecording) uiState.recordings.firstOrNull() else null
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -208,147 +207,67 @@ fun RecorderScreen(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = sectionShape,
-            border = if (activeRecording) {
-                BorderStroke(1.dp, if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399))
-            } else null,
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .background(Brush.linearGradient(colors = listOf(Color(0xFF0B1320), Color(0xFF1F3B5A))))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "QueryDoc",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF0F172A)
+                )
+                Text(
+                    text = "Запись лекции",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF64748B)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                NotificationBell(
+                    unread = unreadNotifications,
+                    onClick = onOpenNotifications,
+                    tint = Color(0xFF475569),
+                    modifier = Modifier.size(40.dp),
+                )
+                IconButton(
+                    modifier = Modifier.size(40.dp),
+                    onClick = onOpenPlans,
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (activeRecording) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .background(
-                                            if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
-                                            CircleShape
-                                        )
-                                )
-                            }
-                            Text(
-                                text = when {
-                                    uiState.isRecordingPaused -> "Текущая запись · пауза"
-                                    uiState.isRecording -> "Текущая запись"
-                                    latestRecording != null -> "Последняя запись"
-                                    else -> "Готово к записи"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White
-                            )
-                        }
-                        if (activeRecording) {
-                            Text(
-                                text = "Записано: ${uiState.elapsedSeconds} с",
-                                color = Color(0xFFDDEAFD),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Загружено в облако: $uploadedSeconds с",
-                                color = Color(0xFFDDEAFD),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            val waveformBars = (List(28) { 0f } + uiState.waveform).takeLast(28)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                waveformBars.forEach { level ->
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height((4f + 20f * level.coerceIn(0f, 1f)).dp)
-                                            .background(
-                                                if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
-                                                RoundedCornerShape(2.dp)
-                                            )
-                                    )
-                                }
-                            }
-                        } else if (latestRecording != null) {
-                            val recognizing = latestRecording.conspectStatus == "queued" ||
-                                latestRecording.conspectStatus == "running"
-                            val recognitionLine = when {
-                                recognizedSeconds > 0L -> "Распознано: $recognizedSeconds с"
-                                recognizing -> "Распознаётся…"
-                                latestRecording.stage == RecordingStage.RECOGNIZED ->
-                                    "Распознано: ${latestRecording.durationMs / 1000L} с"
-                                else -> "Распознано: 0 с"
-                            }
-                            Text(
-                                text = recognitionLine,
-                                color = Color(0xFFDDEAFD),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        NotificationBell(
-                            unread = unreadNotifications,
-                            onClick = onOpenNotifications,
-                            tint = Color(0xFFDDEAFD),
-                            modifier = Modifier.size(40.dp),
-                        )
-                        IconButton(
-                            modifier = Modifier.size(40.dp),
-                            onClick = onOpenPlans,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AccountBalanceWallet,
-                                contentDescription = "Тарифы и лимиты",
-                                tint = Color(0xFFDDEAFD),
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        IconButton(
-                            modifier = Modifier.size(40.dp),
-                            onClick = onOpenSettings,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = "Настройки",
-                                tint = Color(0xFFDDEAFD),
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.AccountBalanceWallet,
+                        contentDescription = "Тарифы и лимиты",
+                        tint = Color(0xFF475569),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(
+                    modifier = Modifier.size(40.dp),
+                    onClick = onOpenSettings,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Настройки",
+                        tint = Color(0xFF475569),
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
         }
 
         if (!activeRecording) {
-            Card(shape = sectionShape, modifier = Modifier.fillMaxWidth()) {
+            Card(
+            shape = sectionShape,
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE8ECF3))
+        ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -393,7 +312,12 @@ fun RecorderScreen(
             )
         }
 
-        Card(shape = sectionShape, modifier = Modifier.fillMaxWidth()) {
+        Card(
+            shape = sectionShape,
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE8ECF3))
+        ) {
             val bonusMinutes = uiState.recordingBonusMinutes.coerceAtLeast(0)
             val limit = (uiState.recordingLimitMinutes + bonusMinutes).coerceAtLeast(1)
             val used = uiState.recordingUsedMinutes.coerceIn(0, limit)
@@ -458,7 +382,12 @@ fun RecorderScreen(
             )
         }
 
-        Card(shape = sectionShape, modifier = Modifier.fillMaxWidth()) {
+        Card(
+            shape = sectionShape,
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE8ECF3))
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -548,6 +477,8 @@ fun RecorderScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (isLandscape) Modifier.height(360.dp) else Modifier.weight(1f)),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE8ECF3))
         ) {
             Column(
                 modifier = Modifier
@@ -594,6 +525,14 @@ fun RecorderScreen(
                         state = importState,
                         onOpenConspects = onOpenConspects,
                         onDismiss = onDismissImport,
+                    )
+                }
+
+                if (activeRecording || displayedRecording != null) {
+                    RecordingStatusCard(
+                        uiState = uiState,
+                        displayedRecording = displayedRecording,
+                        activeRecording = activeRecording
                     )
                 }
 
@@ -917,13 +856,7 @@ private fun RecordingItemRow(
                 }
             }
             if (isFocused) {
-                if (isRecordingNow) {
-                    Text(
-                        text = "Воспроизведение заблокировано во время записи",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF64748B)
-                    )
-                } else {
+                if (!isRecordingNow) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -980,6 +913,111 @@ private fun RecordingItemRow(
                             valueRange = 0f..1f
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingStatusCard(
+    uiState: RecorderUiState,
+    displayedRecording: RecordingListItem?,
+    activeRecording: Boolean
+) {
+    val uploadedSeconds = (displayedRecording?.uploadedDurationMs ?: 0L) / 1000L
+    val recognizedSeconds = displayedRecording?.recognizedSeconds ?: 0L
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        border = if (activeRecording) {
+            BorderStroke(1.dp, if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399))
+        } else null,
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(Color(0xFF0B1320), Color(0xFF1F3B5A))))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (activeRecording) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
+                                    CircleShape
+                                )
+                        )
+                    }
+                    Text(
+                        text = when {
+                            uiState.isRecordingPaused -> "Текущая запись · пауза"
+                            uiState.isRecording -> "Текущая запись"
+                            displayedRecording != null -> "Последняя запись"
+                            else -> "Готово к записи"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White
+                    )
+                }
+                if (activeRecording) {
+                    Text(
+                        text = "Записано: ${uiState.elapsedSeconds} с",
+                        color = Color(0xFFDDEAFD),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = "Загружено в облако: $uploadedSeconds с",
+                        color = Color(0xFFDDEAFD),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    val waveformBars = (List(28) { 0f } + uiState.waveform).takeLast(28)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        waveformBars.forEach { level ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height((4f + 20f * level.coerceIn(0f, 1f)).dp)
+                                    .background(
+                                        if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
+                                        RoundedCornerShape(2.dp)
+                                    )
+                            )
+                        }
+                    }
+                } else if (displayedRecording != null) {
+                    val recognizing = displayedRecording.conspectStatus == "queued" ||
+                        displayedRecording.conspectStatus == "running"
+                    val failed = displayedRecording.stage == RecordingStage.FAILED ||
+                        displayedRecording.status == UploadStatus.FAILED ||
+                        displayedRecording.status == UploadStatus.REJECTED
+                    val recognitionLine = when {
+                        recognizedSeconds > 0L -> "Распознано: $recognizedSeconds с"
+                        recognizing -> "Распознаётся…"
+                        failed -> "Не распознано"
+                        displayedRecording.stage == RecordingStage.RECOGNIZED ->
+                            "Распознано: ${displayedRecording.durationMs / 1000L} с"
+                        else -> "Распознано: 0 с"
+                    }
+                    Text(
+                        text = recognitionLine,
+                        color = Color(0xFFDDEAFD),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }
