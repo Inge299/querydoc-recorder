@@ -1,38 +1,99 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.querydoc.lecturerecorder.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
-fun ConspectMarkdown(markdown: String, onCitationClick: ((Int) -> Unit)? = null) {
+fun ConspectMarkdown(
+    markdown: String,
+    onCitationClick: ((Int) -> Unit)? = null,
+    collapsedSections: Set<String> = emptySet(),
+    onToggleSection: ((String) -> Unit)? = null,
+    sectionRequesters: Map<String, BringIntoViewRequester> = emptyMap(),
+    bodyScale: Float = 1f,
+) {
     val lines = markdown.lines()
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = (14f * bodyScale).sp,
+        lineHeight = (20f * bodyScale).sp,
+    )
+    var skippedSection: String? = null
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         var index = 0
         while (index < lines.size) {
             val line = lines[index].trimEnd()
             val trimmed = line.trim()
+            if (trimmed.startsWith("## ")) {
+                val sectionTitle = trimmed.removePrefix("## ").trim()
+                val collapsed = sectionTitle in collapsedSections
+                val requester = sectionRequesters[sectionTitle]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (requester != null) Modifier.bringIntoViewRequester(requester) else Modifier)
+                        .then(if (onToggleSection != null) Modifier.clickable { onToggleSection(sectionTitle) } else Modifier)
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onToggleSection != null) {
+                        Icon(
+                            imageVector = if (collapsed) Icons.Filled.ChevronRight else Icons.Filled.ExpandMore,
+                            contentDescription = if (collapsed) "Развернуть раздел" else "Свернуть раздел",
+                            tint = Color(0xFF64748B),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                skippedSection = if (collapsed) sectionTitle else null
+                index += 1
+                continue
+            }
+            if (skippedSection != null) {
+                index += 1
+                continue
+            }
             if (trimmed.startsWith("$$")) {
                 val formula = StringBuilder()
                 val first = trimmed.removePrefix("$$")
@@ -53,7 +114,7 @@ fun ConspectMarkdown(markdown: String, onCitationClick: ((Int) -> Unit)? = null)
                         index += 1
                     }
                 }
-                FormulaBlock(formula.toString())
+                FormulaBlock(formula.toString(), bodyStyle)
                 continue
             }
             when {
@@ -62,20 +123,15 @@ fun ConspectMarkdown(markdown: String, onCitationClick: ((Int) -> Unit)? = null)
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
-                line.startsWith("## ") -> Text(
-                    text = line.removePrefix("## ").trim(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
                 line.startsWith("- ") || line.startsWith("* ") -> Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("•", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF4338CA))
+                    Text("•", style = bodyStyle, color = Color(0xFF4338CA))
                     CitationText(
                         text = line.drop(2).trim(),
                         onCitationClick = onCitationClick,
+                        style = bodyStyle,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -83,6 +139,7 @@ fun ConspectMarkdown(markdown: String, onCitationClick: ((Int) -> Unit)? = null)
                 else -> CitationText(
                     text = line,
                     onCitationClick = onCitationClick,
+                    style = bodyStyle,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -92,7 +149,7 @@ fun ConspectMarkdown(markdown: String, onCitationClick: ((Int) -> Unit)? = null)
 }
 
 @Composable
-private fun FormulaBlock(formula: String) {
+private fun FormulaBlock(formula: String, bodyStyle: TextStyle) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -101,7 +158,7 @@ private fun FormulaBlock(formula: String) {
     ) {
         Text(
             text = latexToReadable(formula),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            style = bodyStyle.copy(fontFamily = FontFamily.Monospace),
             color = Color(0xFF1E293B),
         )
     }
@@ -111,16 +168,17 @@ private fun FormulaBlock(formula: String) {
 private fun CitationText(
     text: String,
     onCitationClick: ((Int) -> Unit)?,
+    style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
     val annotated = inlineFormatted(text)
     if (onCitationClick == null || annotated.getStringAnnotations("citation", 0, annotated.length).isEmpty()) {
-        Text(text = annotated, style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+        Text(text = annotated, style = style, modifier = modifier)
         return
     }
     ClickableText(
         text = annotated,
-        style = MaterialTheme.typography.bodyMedium,
+        style = style,
         modifier = modifier,
         onClick = { offset ->
             annotated.getStringAnnotations("citation", offset, offset).firstOrNull()?.let { annotation ->

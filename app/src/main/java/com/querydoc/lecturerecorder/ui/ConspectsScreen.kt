@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,6 +118,8 @@ fun ConspectsScreen(
     var cachedIds by remember { mutableStateOf(ConspectCache.list(context, owner).map { it.sessionId }.toSet()) }
     val conspectPrefs = remember { context.getSharedPreferences("conspect_prefs", android.content.Context.MODE_PRIVATE) }
     var sortByName by remember { mutableStateOf(conspectPrefs.getBoolean("sort_by_name", false)) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<ConspectSummary>?>(null) }
     var seenSessionIds by remember {
         mutableStateOf(conspectPrefs.getStringSet("seen_session_ids", emptySet())?.toSet() ?: emptySet())
     }
@@ -155,6 +160,20 @@ fun ConspectsScreen(
         loading = false
     }
 
+    LaunchedEffect(searchQuery) {
+        val query = searchQuery.trim()
+        if (query.length < 2) {
+            searchResults = null
+            return@LaunchedEffect
+        }
+        searchResults = null
+        delay(350)
+        when (val result = api.listConspects(query)) {
+            is ApiResult.Ok -> searchResults = result.value
+            is ApiResult.Failure -> searchResults = null
+        }
+    }
+
     val activeTrainingQuiz = trainingQuizSubject
     if (activeTrainingQuiz != null) {
         SubjectQuizScreen(
@@ -165,6 +184,22 @@ fun ConspectsScreen(
         )
         return
     }
+
+    val query = searchQuery.trim()
+    val localFiltered = remember(items, query) {
+        if (query.isEmpty()) {
+            items
+        } else {
+            items.filter { item ->
+                item.title.contains(query, ignoreCase = true) ||
+                    item.sourceTitle.contains(query, ignoreCase = true) ||
+                    item.subject.contains(query, ignoreCase = true) ||
+                    item.preview.contains(query, ignoreCase = true) ||
+                    item.markdown?.contains(query, ignoreCase = true) == true
+            }
+        }
+    }
+    val visibleItems = if (query.length < 2) items else (searchResults ?: localFiltered)
 
     Column(
         modifier = Modifier
@@ -224,6 +259,27 @@ fun ConspectsScreen(
             return
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            placeholder = { Text("Поиск по названию, предмету, тексту") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF64748B))
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Очистить поиск", tint = Color(0xFF64748B))
+                    }
+                }
+            },
+        )
+
         Box(
             modifier = Modifier
                 .padding(horizontal = 14.dp)
@@ -238,7 +294,11 @@ fun ConspectsScreen(
         ) {
             Column {
                 Text(
-                    text = if (items.isEmpty()) "Пока пусто" else "${items.size} ${conspectWord(items.size)}",
+                    text = when {
+                        items.isEmpty() -> "Пока пусто"
+                        query.length >= 2 -> "Найдено: ${visibleItems.size}"
+                        else -> "${items.size} ${conspectWord(items.size)}"
+                    },
                     color = Color.White,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -281,8 +341,27 @@ fun ConspectsScreen(
                 onRefresh = { reload += 1 },
             )
 
+            visibleItems.isEmpty() -> Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "Ничего не найдено",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color(0xFF334155),
+                )
+                Text(
+                    text = "Попробуйте изменить запрос",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                TextButton(onClick = { searchQuery = "" }) { Text("Сбросить поиск") }
+            }
+
             else -> {
-                val subjectGroups = items
+                val subjectGroups = visibleItems
                     .groupBy { displaySubject(it.subject) }
                     .entries
                     .map { (subject, rows) ->

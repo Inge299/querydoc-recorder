@@ -1891,10 +1891,13 @@ class ApiClient(context: Context) {
         }
     }
 
-    suspend fun listConspects(): ApiResult<List<ConspectSummary>> = withContext(Dispatchers.IO) {
+    suspend fun listConspects(query: String = ""): ApiResult<List<ConspectSummary>> = withContext(Dispatchers.IO) {
         if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val suffix = query.trim().takeIf { it.isNotEmpty() }?.let {
+            "?q=" + java.net.URLEncoder.encode(it, "UTF-8")
+        }.orEmpty()
         val request = Request.Builder()
-            .url("$baseUrl/api/v1/mobile/audio-sessions/conspects")
+            .url("$baseUrl/api/v1/mobile/audio-sessions/conspects$suffix")
             .get()
             .build()
         val response = execute(request) ?: return@withContext networkFailure()
