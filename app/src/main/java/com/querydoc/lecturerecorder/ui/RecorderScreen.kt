@@ -116,7 +116,7 @@ fun RecorderScreen(
     onPausePlaybackForItem: (String) -> Unit,
     onStopPlaybackForItem: (String) -> Unit,
     onSeekRecording: (String, Float) -> Unit,
-    onDeleteRecordings: (Set<String>) -> Unit,
+    onDeleteRecordings: (Set<String>, Boolean) -> Unit,
     onBrightnessRequested: (Float?) -> Unit,
     onRequestConspect: (String) -> Unit,
     onDismissConspect: () -> Unit,
@@ -137,6 +137,7 @@ fun RecorderScreen(
     var selectionMode by remember { mutableStateOf(false) }
     val selectedMap = remember { mutableStateMapOf<String, Boolean>() }
     val seekByItem = remember { mutableStateMapOf<String, Float>() }
+    var deleteTargets by remember { mutableStateOf<Set<String>?>(null) }
     val selectedIds: Set<String> = selectedMap.filterValues { it }.keys
     val rootTapInteraction = remember { MutableInteractionSource() }
 
@@ -261,44 +262,117 @@ fun RecorderScreen(
             }
         }
 
-        if (!activeRecording) {
-            Card(
+        Card(
             shape = sectionShape,
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, Color(0xFFE8ECF3))
         ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+            val bonusMinutes = uiState.recordingBonusMinutes.coerceAtLeast(0)
+            val limit = (uiState.recordingLimitMinutes + bonusMinutes).coerceAtLeast(1)
+            val used = uiState.recordingUsedMinutes.coerceIn(0, limit)
+            val fraction = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+            val meterColor = if (uiState.isRecording && !uiState.isRecordingPaused) {
+                levelColor(uiState.soundLevel)
+            } else {
+                Color(0xFF94A3B8)
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val meterColor = if (uiState.isRecording && !uiState.isRecordingPaused) {
-                        levelColor(uiState.soundLevel)
-                    } else {
-                        Color(0xFF94A3B8)
+                    if (!activeRecording) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Микрофон", style = MaterialTheme.typography.labelMedium, color = Color(0xFF475569))
+                                Text(levelWord(uiState.soundLevel), style = MaterialTheme.typography.labelSmall, color = meterColor)
+                            }
+                            LevelBar(
+                                label = "",
+                                level = uiState.soundLevel,
+                                average = uiState.averageSoundLevel,
+                                color = meterColor
+                            )
+                        }
                     }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Лимит", style = MaterialTheme.typography.labelMedium, color = Color(0xFF475569))
+                            Text(
+                                if (uiState.usageLoaded) "$used / $limit мин" else "…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF64748B),
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = if (fraction > 0.9f) Color(0xFFDC2626) else Color(0xFF4338CA),
+                            trackColor = Color(0xFFE2E8F0),
+                        )
+                    }
+                }
+                if (uiState.usageLoaded && bonusMinutes > 0) {
+                    Text(
+                        "${uiState.recordingLimitMinutes} мин по тарифу + $bonusMinutes мин",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                    )
+                }
+                if (uiState.usageError.isNotBlank()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Уровень микрофона",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF475569),
-                        )
-                        Text(
-                            text = levelWord(uiState.soundLevel),
+                            uiState.usageError,
                             style = MaterialTheme.typography.labelSmall,
-                            color = meterColor,
+                            color = Color(0xFFB91C1C),
+                            modifier = Modifier.weight(1f),
                         )
+                        TextButton(onClick = onRefreshUsage) { Text("Проверить") }
                     }
-                    LevelBar(
-                        label = "",
-                        level = uiState.soundLevel,
-                        average = uiState.averageSoundLevel,
-                        color = meterColor
-                    )
+                } else if (
+                    uiState.usageLoaded &&
+                    bonusMinutes == 0 &&
+                    uiState.recordingLimitMinutes <= 90 &&
+                    uiState.recordingRemainingMinutes <= 15 &&
+                    !uiState.isRecording
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "Лимит почти закончился",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB45309),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenPlans, modifier = Modifier.padding(0.dp)) {
+                            Text("Student — 12 часов", color = Color(0xFF4338CA))
+                        }
+                    }
                 }
             }
         }
@@ -318,76 +392,6 @@ fun RecorderScreen(
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, Color(0xFFE8ECF3))
         ) {
-            val bonusMinutes = uiState.recordingBonusMinutes.coerceAtLeast(0)
-            val limit = (uiState.recordingLimitMinutes + bonusMinutes).coerceAtLeast(1)
-            val used = uiState.recordingUsedMinutes.coerceIn(0, limit)
-            val fraction = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("Лимит записи", style = MaterialTheme.typography.labelMedium, color = Color(0xFF475569))
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                    color = if (fraction > 0.9f) Color(0xFFDC2626) else Color(0xFF4338CA),
-                    trackColor = Color(0xFFE2E8F0),
-                )
-                Text(
-                    if (uiState.usageLoaded) "Использовано $used из $limit мин в этом месяце" else "Загрузка…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF64748B),
-                )
-                if (uiState.usageLoaded && bonusMinutes > 0) {
-                    Text(
-                        "${uiState.recordingLimitMinutes} мин по тарифу + $bonusMinutes мин",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF64748B),
-                    )
-                }
-                if (uiState.usageError.isNotBlank()) {
-                    Text(
-                        uiState.usageError,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFB91C1C),
-                    )
-                    TextButton(onClick = onRefreshUsage, modifier = Modifier.padding(0.dp)) {
-                        Text("Проверить снова")
-                    }
-                } else if (
-                    uiState.usageLoaded &&
-                    bonusMinutes == 0 &&
-                    uiState.recordingLimitMinutes <= 90 &&
-                    uiState.recordingRemainingMinutes <= 15 &&
-                    !uiState.isRecording
-                ) {
-                    Text(
-                        "Бесплатный лимит почти закончился",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFB45309),
-                    )
-                    TextButton(onClick = onOpenPlans, modifier = Modifier.padding(0.dp)) {
-                        Text("Student — 12 часов записи", color = Color(0xFF4338CA))
-                    }
-                }
-            }
-        }
-
-        if (!uiState.hasMicPermission) {
-            Text(
-                "Нет доступа к микрофону. Разрешите запись в настройках Android.",
-                modifier = Modifier.padding(horizontal = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFB91C1C),
-            )
-        }
-
-        Card(
-            shape = sectionShape,
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, Color(0xFFE8ECF3))
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -395,34 +399,37 @@ fun RecorderScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ControlButton(
-                    icon = Icons.Filled.FiberManualRecord,
-                    label = "Запись",
-                    enabled = !uiState.isRecording,
-                    accent = Color(0xFFEF4444),
-                    onClick = onStartRecording,
-                )
-                ControlButton(
-                    icon = if (uiState.isRecordingPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                    label = if (uiState.isRecordingPaused) "Продолжить" else "Пауза",
-                    enabled = uiState.isRecording,
-                    accent = Color(0xFF334155),
-                    onClick = onPauseOrResumeRecording,
-                )
-                ControlButton(
-                    icon = Icons.Filled.Stop,
-                    label = "Стоп",
-                    enabled = uiState.isRecording,
-                    accent = Color(0xFF334155),
-                    onClick = onStopRecording,
-                )
-                ControlButton(
-                    icon = Icons.Filled.UploadFile,
-                    label = "Импорт",
-                    enabled = !uiState.isRecording,
-                    accent = Color(0xFF4338CA),
-                    onClick = onOpenImport,
-                )
+                if (!uiState.isRecording) {
+                    ControlButton(
+                        icon = Icons.Filled.FiberManualRecord,
+                        label = "Запись",
+                        enabled = true,
+                        accent = Color(0xFFEF4444),
+                        onClick = onStartRecording,
+                    )
+                    ControlButton(
+                        icon = Icons.Filled.UploadFile,
+                        label = "Импорт",
+                        enabled = true,
+                        accent = Color(0xFF4338CA),
+                        onClick = onOpenImport,
+                    )
+                } else {
+                    ControlButton(
+                        icon = if (uiState.isRecordingPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        label = if (uiState.isRecordingPaused) "Продолжить" else "Пауза",
+                        enabled = true,
+                        accent = Color(0xFF334155),
+                        onClick = onPauseOrResumeRecording,
+                    )
+                    ControlButton(
+                        icon = Icons.Filled.Stop,
+                        label = "Стоп",
+                        enabled = true,
+                        accent = Color(0xFF334155),
+                        onClick = onStopRecording,
+                    )
+                }
             }
         }
 
@@ -503,14 +510,7 @@ fun RecorderScreen(
                                 uiState.recordings.forEach { selectedMap[it.id] = true }
                             }
                             IconChip(Icons.Filled.DeleteSweep, "Удалить выбранные", enabled = selectedIds.isNotEmpty()) {
-                                onDeleteRecordings(selectedIds)
-                                selectedIds.forEach {
-                                    selectedMap.remove(it)
-                                    seekByItem.remove(it)
-                                    if (focusedItemId == it) focusedItemId = null
-                                    if (lingeringItemId == it) lingeringItemId = null
-                                }
-                                if (selectedMap.none { it.value }) selectionMode = false
+                                deleteTargets = selectedIds.toSet()
                             }
                             IconChip(Icons.Filled.Close, "Отмена", enabled = true) {
                                 selectionMode = false
@@ -528,7 +528,9 @@ fun RecorderScreen(
                     )
                 }
 
-                if (activeRecording || displayedRecording != null) {
+                val recognizing = displayedRecording?.conspectStatus == "queued" ||
+                    displayedRecording?.conspectStatus == "running"
+                if (activeRecording || recognizing) {
                     RecordingStatusCard(
                         uiState = uiState,
                         displayedRecording = displayedRecording,
@@ -623,6 +625,52 @@ fun RecorderScreen(
                 }
             }
         }
+    }
+
+    deleteTargets?.let { targets ->
+        AlertDialog(
+            onDismissRequest = { deleteTargets = null },
+            title = { Text("Удалить записи?") },
+            text = {
+                Text(
+                    "«С устройства» удалит локальные аудиофайлы и карточки — конспекты останутся. " +
+                        "«Везде» удалит аудио, транскрипт и конспект с сервера и устройства."
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            deleteTargets = null
+                            targets.forEach {
+                                selectedMap.remove(it)
+                                seekByItem.remove(it)
+                                if (focusedItemId == it) focusedItemId = null
+                                if (lingeringItemId == it) lingeringItemId = null
+                            }
+                            selectionMode = false
+                            onDeleteRecordings(targets, false)
+                        }
+                    ) { Text("С устройства") }
+                    TextButton(
+                        onClick = {
+                            deleteTargets = null
+                            targets.forEach {
+                                selectedMap.remove(it)
+                                seekByItem.remove(it)
+                                if (focusedItemId == it) focusedItemId = null
+                                if (lingeringItemId == it) lingeringItemId = null
+                            }
+                            selectionMode = false
+                            onDeleteRecordings(targets, true)
+                        }
+                    ) { Text("Везде", color = Color(0xFFDC2626)) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTargets = null }) { Text("Отмена") }
+            },
+        )
     }
 
     uiState.conspectDialog?.let { conspect ->
