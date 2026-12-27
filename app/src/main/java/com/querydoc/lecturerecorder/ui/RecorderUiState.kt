@@ -5,6 +5,7 @@ import com.querydoc.lecturerecorder.recording.EnvironmentProfile
 
 data class RecorderUiState(
     val hasMicPermission: Boolean = false,
+    val activeSessionId: String? = null,
     val isRecording: Boolean = false,
     val isRecordingPaused: Boolean = false,
     val farLecturerMode: Boolean = true,

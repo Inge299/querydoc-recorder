@@ -110,6 +110,7 @@ class AudioRecordingService : Service() {
 
         val outputDir = File(filesDir, "audio_chunks").apply { mkdirs() }
         sessionId = UUID.randomUUID().toString()
+        RecordingTelemetry.updateSessionId(sessionId)
         chunkCounter = 0
         val chunkRecorder = ChunkedAacRecorder(
             outputDir = outputDir,

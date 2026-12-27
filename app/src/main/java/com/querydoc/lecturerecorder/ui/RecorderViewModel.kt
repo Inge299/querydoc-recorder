@@ -143,6 +143,7 @@ class RecorderViewModel(
             return
         }
         if (state.value.isRecording) return
+        _state.update { it.copy(activeSessionId = null) }
         stopPlaybackInternal(clearItem = true)
         val startIntent = Intent(app, AudioRecordingService::class.java).apply {
             action = AudioRecordingService.ACTION_START
@@ -902,6 +903,11 @@ class RecorderViewModel(
     }
 
     private fun observeTelemetry() {
+        viewModelScope.launch {
+            RecordingTelemetry.sessionId.collect { sessionId ->
+                _state.update { it.copy(activeSessionId = sessionId) }
+            }
+        }
         viewModelScope.launch {
             RecordingTelemetry.soundLevel.collect { level ->
                 _state.update { it.copy(soundLevel = level) }

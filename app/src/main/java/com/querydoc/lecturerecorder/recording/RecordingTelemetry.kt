@@ -11,6 +11,12 @@ object RecordingTelemetry {
     val averageSoundLevel: StateFlow<Float> = _averageSoundLevel.asStateFlow()
     private val _agcGain = MutableStateFlow(1f)
     val agcGain: StateFlow<Float> = _agcGain.asStateFlow()
+    private val _sessionId = MutableStateFlow<String?>(null)
+    val sessionId: StateFlow<String?> = _sessionId.asStateFlow()
+
+    fun updateSessionId(value: String?) {
+        _sessionId.value = value
+    }
 
     fun updateSoundLevel(level: Float) {
         _soundLevel.value = level.coerceIn(0f, 1f)
