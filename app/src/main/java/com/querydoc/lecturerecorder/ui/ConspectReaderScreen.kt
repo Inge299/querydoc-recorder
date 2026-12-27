@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.querydoc.lecturerecorder.ui
 
 import android.content.ClipData
@@ -25,10 +26,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +41,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SmartToy
@@ -78,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +130,12 @@ fun ConspectReaderScreen(
     var transcriptReload by remember { mutableStateOf(0) }
     var showStudyKit by remember { mutableStateOf(false) }
     var qaMessages by remember(sessionId) { mutableStateOf(listOf<QaMessage>()) }
+    var showToc by remember(sessionId) { mutableStateOf(false) }
+    var showSearch by remember(sessionId) { mutableStateOf(false) }
+    var searchQuery by remember(sessionId) { mutableStateOf("") }
+    var collapsedSections by remember(sessionId) { mutableStateOf(emptySet<String>()) }
+    var bodyScale by remember(sessionId) { mutableFloatStateOf(1f) }
+    var scrollTarget by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(sessionId) {
         Analytics.track(context, "conspect_open")
@@ -183,6 +195,18 @@ fun ConspectReaderScreen(
         .ifBlank { "Конспект" }
     val shareText = when (tab) { 0 -> markdown; 1 -> transcript; else -> "" }
     val canShare = (tab == 0 || tab == 1) && shareText.isNotBlank()
+    val sectionTitles = remember(bodyMarkdown) { conspectSectionTitles(bodyMarkdown) }
+    val sectionRequesters = remember(sessionId, bodyMarkdown) {
+        sectionTitles.associateWith { BringIntoViewRequester() }.toMutableMap()
+    }
+    val searchHits = remember(searchQuery, bodyMarkdown) {
+        searchConspectSections(bodyMarkdown, searchQuery)
+    }
+    LaunchedEffect(scrollTarget) {
+        val target = scrollTarget ?: return@LaunchedEffect
+        sectionRequesters[target]?.bringIntoView()
+        scrollTarget = null
+    }
     fun pauseIfLeavingAudio(nextTab: Int) {
         if (pauseAudioOnLeave && tab == 2 && nextTab != 2 && playerState.currentPlaybackItemId == sessionId) {
             onPause(sessionId)
@@ -279,6 +303,43 @@ fun ConspectReaderScreen(
             ReaderTab("Вопрос", selected = tab == 3, modifier = Modifier.weight(1f)) { selectTab(3) }
         }
 
+        if (tab == 0 && !loading && error.isBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { showToc = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Icon(Icons.Filled.List, contentDescription = null, tint = Color(0xFF4338CA), modifier = Modifier.size(16.dp))
+                    Text(" Содержание", style = MaterialTheme.typography.labelMedium, color = Color(0xFF4338CA))
+                }
+                TextButton(
+                    onClick = { showSearch = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF4338CA), modifier = Modifier.size(16.dp))
+                    Text(" Поиск", style = MaterialTheme.typography.labelMedium, color = Color(0xFF4338CA))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        bodyScale = when {
+                            bodyScale < 1.1f -> 1.15f
+                            bodyScale < 1.25f -> 1.3f
+                            else -> 1f
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Aa", style = MaterialTheme.typography.titleSmall, color = Color(0xFF4338CA))
+                }
+            }
+        }
+
         if (tab == 0) {
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -324,7 +385,19 @@ fun ConspectReaderScreen(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                            ConspectMarkdown(bodyMarkdown)
+                            ConspectMarkdown(
+                                markdown = bodyMarkdown,
+                                collapsedSections = collapsedSections,
+                                onToggleSection = { section ->
+                                    collapsedSections = if (section in collapsedSections) {
+                                        collapsedSections - section
+                                    } else {
+                                        collapsedSections + section
+                                    }
+                                },
+                                sectionRequesters = sectionRequesters,
+                                bodyScale = bodyScale,
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -419,6 +492,145 @@ fun ConspectReaderScreen(
             )
         }
     }
+
+    if (showToc) {
+        AlertDialog(
+            onDismissRequest = { showToc = false },
+            title = { Text("Содержание") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (sectionTitles.isEmpty()) {
+                        Text("В конспекте нет разделов", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    sectionTitles.forEach { section ->
+                        TextButton(
+                            onClick = {
+                                collapsedSections = collapsedSections - section
+                                scrollTarget = section
+                                showToc = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = section,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Start,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showToc = false }) { Text("Закрыть") }
+            },
+        )
+    }
+
+    if (showSearch) {
+        AlertDialog(
+            onDismissRequest = { showSearch = false },
+            title = { Text("Поиск по конспекту") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Слово или фраза") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF64748B))
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    when {
+                        searchQuery.trim().length < 2 -> Text(
+                            "Введите хотя бы 2 символа",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF64748B),
+                        )
+                        searchHits.isEmpty() -> Text(
+                            "Ничего не найдено",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF64748B),
+                        )
+                        else -> Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            searchHits.forEach { hit ->
+                                TextButton(
+                                    onClick = {
+                                        collapsedSections = collapsedSections - hit.section
+                                        scrollTarget = hit.section
+                                        showSearch = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = hit.section.ifBlank { "Конспект" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFF4338CA),
+                                        )
+                                        Text(
+                                            text = hit.snippet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF334155),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearch = false }) { Text("Закрыть") }
+            },
+        )
+    }
+}
+
+private data class ConspectSearchHit(
+    val section: String,
+    val snippet: String,
+)
+
+private fun conspectSectionTitles(markdown: String): List<String> =
+    markdown.lines()
+        .map { it.trim() }
+        .filter { it.startsWith("## ") }
+        .map { it.removePrefix("## ").trim() }
+        .filter { it.isNotBlank() }
+
+private fun searchConspectSections(markdown: String, query: String): List<ConspectSearchHit> {
+    val needle = query.trim()
+    if (needle.length < 2) return emptyList()
+    val initialSection = conspectSectionTitles(markdown).firstOrNull().orEmpty()
+    var section = initialSection
+    val hits = mutableListOf<ConspectSearchHit>()
+    markdown.lines().forEach { line ->
+        val trimmed = line.trim()
+        if (trimmed.startsWith("## ")) {
+            section = trimmed.removePrefix("## ").trim()
+            if (trimmed.contains(needle, ignoreCase = true)) {
+                hits.add(ConspectSearchHit(section, trimmed))
+            }
+        } else if (trimmed.isNotEmpty() && trimmed.contains(needle, ignoreCase = true)) {
+            hits.add(ConspectSearchHit(section, trimmed.take(220)))
+        }
+    }
+    return hits.take(40)
 }
 
 private data class QaMessage(
