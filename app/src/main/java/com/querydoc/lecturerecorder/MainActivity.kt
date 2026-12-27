@@ -12,7 +12,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +57,7 @@ import com.querydoc.lecturerecorder.ui.IntroScreen
 import com.querydoc.lecturerecorder.ui.LegalScreen
 import com.querydoc.lecturerecorder.ui.LoginScreen
 import com.querydoc.lecturerecorder.ui.MaterialsScreen
+import com.querydoc.lecturerecorder.ui.MiniPlayer
 import com.querydoc.lecturerecorder.ui.NotificationsScreen
 import com.querydoc.lecturerecorder.ui.OnboardingScreen
 import com.querydoc.lecturerecorder.ui.SupportScreen
@@ -109,13 +123,14 @@ class MainActivity : ComponentActivity() {
             var permissionsRequested by remember { mutableStateOf(false) }
             var restoreAttempted by remember { mutableStateOf(false) }
             var showConspects by rememberSaveable { mutableStateOf(false) }
-            var showMaterials by rememberSaveable { mutableStateOf(false) }
+            var showMaterials by rememberSaveable { mutableStateOf(true) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showPlans by rememberSaveable { mutableStateOf(false) }
             var showNotifications by rememberSaveable { mutableStateOf(false) }
             var showSupport by rememberSaveable { mutableStateOf(false) }
             var groupLibraryGroup by remember { mutableStateOf<StudyGroupSummary?>(null) }
             var showImportSource by rememberSaveable { mutableStateOf(false) }
+            var readerOnAudioTab by remember { mutableStateOf(false) }
             var unreadNotifications by remember { mutableStateOf(0) }
             var readerSession by rememberSaveable { mutableStateOf<String?>(null) }
             var readerMarkdown by rememberSaveable { mutableStateOf<String?>(null) }
@@ -235,9 +250,6 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = showSettings) {
                 showSettings = false
             }
-            BackHandler(enabled = showMaterials && groupLibraryGroup == null) {
-                showMaterials = false
-            }
             BackHandler(enabled = readerSession == null && showConspects) {
                 showConspects = false
             }
@@ -286,6 +298,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            val showBottomNav = screen == "materials" || screen == "recorder"
+            val showMiniPlayer = !introVisible && loggedIn &&
+                recorderState.currentPlaybackItemId != null &&
+                !(screen == "reader" && readerOnAudioTab)
             MaterialTheme {
                 Surface {
                     if (showImportSource) {
@@ -313,7 +329,14 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
-            Crossfade(targetState = screen, animationSpec = tween(360), label = "querydoc-root") { target ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    Crossfade(
+                        targetState = screen,
+                        modifier = Modifier.fillMaxSize(),
+                        animationSpec = tween(360),
+                        label = "querydoc-root",
+                    ) { target ->
                         when (target) {
                             "intro" -> IntroScreen()
                             "recorder" -> RecorderScreen(
@@ -334,7 +357,7 @@ class MainActivity : ComponentActivity() {
                             onBrightnessRequested = ::applyScreenBrightness,
                             onRequestConspect = viewModel::requestConspect,
                             onDismissConspect = viewModel::dismissConspect,
-                            onOpenConspects = { showMaterials = true },
+                            onOpenConspects = { showMaterials = true; showConspects = true },
                             onRefreshUsage = viewModel::refreshUsage,
                             onOpenPlans = { showPlans = true },
                             onOpenSettings = { showSettings = true },
@@ -346,6 +369,7 @@ class MainActivity : ComponentActivity() {
                             "legal" -> LegalScreen(onBack = { showLegal = false })
                             "materials" -> MaterialsScreen(
                                 api = api,
+                                showBack = false,
                                 onBack = { showMaterials = false },
                                 onOpenConspects = { showConspects = true },
                                 onOpenGroup = { groupLibraryGroup = it },
@@ -441,7 +465,9 @@ class MainActivity : ComponentActivity() {
                                 onStop = viewModel::stopPlaybackForItem,
                                 onSeek = viewModel::seekPlaybackPosition,
                                 onPrepareAudio = viewModel::ensureAudioSession,
+                                onAudioTabChanged = { readerOnAudioTab = it },
                                 onBack = {
+                                    readerOnAudioTab = false
                                     readerSession = null
                                     readerMarkdown = null
                                     readerSourceType = ""
@@ -484,6 +510,42 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
+                if (showMiniPlayer) {
+                    MiniPlayer(
+                        state = recorderState,
+                        onPlay = { viewModel.playRecordingById(it, null) },
+                        onPause = viewModel::pausePlaybackForItem,
+                        onStop = viewModel::stopPlaybackForItem,
+                        modifier = if (!showBottomNav) Modifier.navigationBarsPadding() else Modifier,
+                    )
+                }
+                if (showBottomNav) {
+                    NavigationBar(
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp,
+                    ) {
+                        NavigationBarItem(
+                            selected = screen == "materials",
+                            onClick = {
+                                showMaterials = true
+                                showConspects = false
+                            },
+                            icon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
+                            label = { Text("Материалы") },
+                        )
+                        NavigationBarItem(
+                            selected = screen == "recorder",
+                            onClick = {
+                                showMaterials = false
+                                showConspects = false
+                            },
+                            icon = { Icon(Icons.Filled.Mic, contentDescription = null) },
+                            label = { Text("Запись") },
+                        )
+                    }
+                }
+            }
                 }
             }
         }
