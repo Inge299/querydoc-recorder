@@ -1264,8 +1264,17 @@ class RecorderViewModel(
             uploadedDurationMs = sorted.indices
                 .filter { sorted[it].status == UploadStatus.UPLOADED }
                 .sumOf { chunkDurations.getOrElse(it) { 0L } },
-            recognizedSeconds = conspectDetails?.recognizedSeconds?.takeIf { it > 0L }
-                ?: if (recognized) totalDuration / 1000L else 0L
+            recognizedSeconds = run {
+                val durationSeconds = totalDuration / 1000L
+                val serverSeconds = conspectDetails?.recognizedSeconds ?: 0L
+                if (serverSeconds > 0L) {
+                    serverSeconds.coerceAtMost(durationSeconds)
+                } else if (recognized) {
+                    durationSeconds
+                } else {
+                    0L
+                }
+            }
         )
         return SessionRow(item = item, sortKey = sorted.maxOfOrNull { it.createdAtMs } ?: createdAt)
     }

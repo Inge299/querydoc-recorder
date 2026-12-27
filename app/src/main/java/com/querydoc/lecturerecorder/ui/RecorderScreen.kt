@@ -821,11 +821,14 @@ private fun RecordingItemRow(
                     )
                     val elapsed = clockMs - recognitionCreatedMs
                     val elapsedLabel = if (recognitionCreatedMs > 0L) {
-                        " · ${formatElapsed(elapsed)}"
+                        " · прошло ${formatElapsed(elapsed)}"
                     } else ""
-                    val etaLabel = if (item.conspectEtaSeconds > 0L && recognitionCreatedMs > 0L) {
-                        val remainingMs = (item.conspectEtaSeconds * 1_000L - elapsed).coerceAtLeast(0L)
-                        " · " + if (remainingMs < 60_000L) "меньше минуты" else "≈ ${(remainingMs / 60_000L).coerceAtLeast(1L)} мин"
+                    val etaLabel = if (item.conspectEtaSeconds > 0L) {
+                        " · " + if (item.conspectEtaSeconds < 60L) {
+                            "меньше минуты"
+                        } else {
+                            "≈ ${(item.conspectEtaSeconds / 60L).coerceAtLeast(1L)} мин"
+                        }
                     } else ""
                     Text(
                         text = if (item.conspectStatus == "queued") {

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.os.IBinder
 import android.os.PowerManager
 import com.querydoc.lecturerecorder.AppGraph
@@ -244,6 +245,7 @@ class AudioRecordingService : Service() {
         serviceScope.launch {
             try {
                 val now = System.currentTimeMillis()
+                val chunkDurationMs = resolveAudioDurationMs(file) ?: (AppConfig.Audio.chunkDurationSec * 1000L)
                 val deleteAfter = now + AudioStorageStore.retentionDays(applicationContext) * 24L * 60L * 60L * 1_000L
                 AppGraph.db(applicationContext).uploadQueueDao().upsert(
                     UploadQueueEntity(
@@ -259,7 +261,7 @@ class AudioRecordingService : Service() {
                         updatedAtMs = now,
                         uploadedAtMs = null,
                         deleteAfterMs = deleteAfter,
-                        metadataJson = "sessionId=$chunkSessionId;chunkIndex=$chunkIndex;chunkCount=0;capturedAtMs=$now;durationMs=" + (AppConfig.Audio.chunkDurationSec * 1000L) + ";language=$recognitionLanguage"
+                        metadataJson = "sessionId=$chunkSessionId;chunkIndex=$chunkIndex;chunkCount=0;capturedAtMs=$now;durationMs=$chunkDurationMs;language=$recognitionLanguage"
                     )
                 )
                 Diagnostics.info(applicationContext, "AudioRecordingService: enqueued ${file.name}")
@@ -269,6 +271,18 @@ class AudioRecordingService : Service() {
             }
         }
     }
+
+    private fun resolveAudioDurationMs(file: File): Long? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }.getOrNull()
 
     companion object {
         const val ACTION_START = "com.querydoc.lecturerecorder.START_RECORDING"
