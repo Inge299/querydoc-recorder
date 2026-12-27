@@ -48,8 +48,8 @@ object ConspectScheduler {
         return latest
     }
 
-    fun enqueue(context: Context, sessionId: String) {
-        if (isCompleted(context, sessionId)) return
+    fun enqueue(context: Context, sessionId: String, force: Boolean = false) {
+        if (!force && isCompleted(context, sessionId)) return
         if (sessionId.isBlank()) return
         val request = OneTimeWorkRequestBuilder<ConspectWorker>()
             .setInputData(workDataOf(KEY_SESSION_ID to sessionId))

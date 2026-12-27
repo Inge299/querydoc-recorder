@@ -295,8 +295,20 @@ fun RecorderScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Микрофон", style = MaterialTheme.typography.labelMedium, color = Color(0xFF475569))
-                                Text(levelWord(uiState.soundLevel), style = MaterialTheme.typography.labelSmall, color = meterColor)
+                                Text(
+                                    "Микрофон",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF475569),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    levelWord(uiState.soundLevel),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = meterColor,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             LevelBar(
                                 label = "",
@@ -315,11 +327,19 @@ fun RecorderScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Лимит", style = MaterialTheme.typography.labelMedium, color = Color(0xFF475569))
+                            Text(
+                                "Лимит",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF475569),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                             Text(
                                 if (uiState.usageLoaded) "$used / $limit мин" else "…",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF64748B),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         LinearProgressIndicator(
@@ -899,11 +919,40 @@ private fun RecordingItemRow(
                     }
                 }
                 item.conspectStatus == "failed" -> {
-                    Text(
-                        text = "Не удалось распознать — попробуйте ещё раз",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFDC2626),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Не удалось распознать",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFDC2626),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onRequestConspect(item.id) }) {
+                            Text("Повторить", color = Color(0xFF4338CA))
+                        }
+                    }
+                }
+                item.status == UploadStatus.UPLOADED &&
+                    item.stage == RecordingStage.CLOUD &&
+                    (item.conspectStatus.isBlank() || item.conspectStatus == "not_started") -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Распознавание не запущено",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF0284C7),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onRequestConspect(item.id) }) {
+                            Text("Распознать", color = Color(0xFF4338CA))
+                        }
+                    }
                 }
             }
             if (isFocused) {
@@ -1078,7 +1127,7 @@ private fun RecordingStatusCard(
 private fun levelWord(level: Float): String = when {
     level < 0.02f -> "Тишина"
     level < 0.18f -> "Тихо"
-    level < 0.82f -> "Хороший уровень"
+    level < 0.82f -> "Хорошо"
     else -> "Громко"
 }
 
