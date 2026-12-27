@@ -20,5 +20,7 @@ data class RecordingListItem(
     val conspectCreatedAt: String,
     val conspectEtaSeconds: Long,
     val statusLabel: String,
-    val deleteAfterLabel: String
+    val deleteAfterLabel: String,
+    val uploadedDurationMs: Long = 0L,
+    val recognizedSeconds: Long = 0L
 )

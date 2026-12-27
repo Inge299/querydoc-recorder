@@ -28,6 +28,7 @@ data class RecorderUiState(
     val usageError: String = "",
     val paywallRequested: Boolean = false,
     val soundLevel: Float = 0f,
+    val waveform: List<Float> = emptyList(),
     val averageSoundLevel: Float = 0f,
     val agcGain: Float = 1f,
     val pendingUploads: Int = 0,

@@ -3,6 +3,7 @@ package com.querydoc.lecturerecorder.ui
 import android.content.res.Configuration
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -185,6 +186,10 @@ fun RecorderScreen(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val sectionShape = RoundedCornerShape(14.dp)
+    val activeRecording = uiState.isRecording || uiState.isRecordingPaused
+    val latestRecording = uiState.recordings.firstOrNull()
+    val uploadedSeconds = (latestRecording?.uploadedDurationMs ?: 0L) / 1000L
+    val recognizedSeconds = latestRecording?.recognizedSeconds ?: 0L
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -206,6 +211,9 @@ fun RecorderScreen(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = sectionShape,
+            border = if (activeRecording) {
+                BorderStroke(1.dp, if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399))
+            } else null,
             colors = CardDefaults.cardColors(containerColor = Color.Transparent)
         ) {
             Box(
@@ -222,28 +230,85 @@ fun RecorderScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        Text(
-                            text = when {
-                                uiState.isRecordingPaused -> "Запись на паузе"
-                                uiState.isRecording -> "Идет запись"
-                                else -> "Готово к записи"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White
-                        )
-                        Text(
-                            text = buildString {
-                                append(formatDuration(uiState.elapsedSeconds))
-                                if (uiState.pendingUploads > 0) {
-                                    append("  ·  загрузка: ")
-                                    append(uiState.pendingUploads)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (activeRecording) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(
+                                            if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
+                                            CircleShape
+                                        )
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    uiState.isRecordingPaused -> "Текущая запись · пауза"
+                                    uiState.isRecording -> "Текущая запись"
+                                    latestRecording != null -> "Последняя запись"
+                                    else -> "Готово к записи"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White
+                            )
+                        }
+                        if (activeRecording) {
+                            Text(
+                                text = "Записано: ${uiState.elapsedSeconds} с",
+                                color = Color(0xFFDDEAFD),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Загружено в облако: $uploadedSeconds с",
+                                color = Color(0xFFDDEAFD),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            val waveformBars = (List(28) { 0f } + uiState.waveform).takeLast(28)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                waveformBars.forEach { level ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height((4f + 20f * level.coerceIn(0f, 1f)).dp)
+                                            .background(
+                                                if (uiState.isRecordingPaused) Color(0xFFF59E0B) else Color(0xFF34D399),
+                                                RoundedCornerShape(2.dp)
+                                            )
+                                    )
                                 }
-                            },
-                            color = Color(0xFFDDEAFD),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            }
+                        } else if (latestRecording != null) {
+                            val recognizing = latestRecording.conspectStatus == "queued" ||
+                                latestRecording.conspectStatus == "running"
+                            val recognitionLine = when {
+                                recognizedSeconds > 0L -> "Распознано: $recognizedSeconds с"
+                                recognizing -> "Распознаётся…"
+                                latestRecording.stage == RecordingStage.RECOGNIZED ->
+                                    "Распознано: ${latestRecording.durationMs / 1000L} с"
+                                else -> "Распознано: 0 с"
+                            }
+                            Text(
+                                text = recognitionLine,
+                                color = Color(0xFFDDEAFD),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -282,38 +347,40 @@ fun RecorderScreen(
             }
         }
 
-        Card(shape = sectionShape, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                val meterColor = if (uiState.isRecording && !uiState.isRecordingPaused) {
-                    levelColor(uiState.soundLevel)
-                } else {
-                    Color(0xFF94A3B8)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        if (!activeRecording) {
+            Card(shape = sectionShape, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Text(
-                        text = "Уровень микрофона",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF475569),
-                    )
-                    Text(
-                        text = levelWord(uiState.soundLevel),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = meterColor,
+                    val meterColor = if (uiState.isRecording && !uiState.isRecordingPaused) {
+                        levelColor(uiState.soundLevel)
+                    } else {
+                        Color(0xFF94A3B8)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Уровень микрофона",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF475569),
+                        )
+                        Text(
+                            text = levelWord(uiState.soundLevel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = meterColor,
+                        )
+                    }
+                    LevelBar(
+                        label = "",
+                        level = uiState.soundLevel,
+                        average = uiState.averageSoundLevel,
+                        color = meterColor
                     )
                 }
-                LevelBar(
-                    label = "",
-                    level = uiState.soundLevel,
-                    average = uiState.averageSoundLevel,
-                    color = meterColor
-                )
             }
         }
 

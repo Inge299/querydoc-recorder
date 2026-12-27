@@ -404,7 +404,11 @@ fun ConspectReaderScreen(
                 onOpenCitation = { citation ->
                     val recording = playerState.recordings.firstOrNull { it.id == sessionId }
                     val total = recording?.durationMs?.coerceAtLeast(1L) ?: 1L
-                    val fraction = (citation.startMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                    // ASR starts are slightly late relative to the heard phrase.
+                    // Start a little earlier so the first words are not lost.
+                    val leadMs = 800L
+                    val targetMs = (citation.startMs - leadMs).coerceAtLeast(0L)
+                    val fraction = (targetMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                     tab = 2
                     if (playerState.currentPlaybackItemId == sessionId) {
                         onSeek(sessionId, fraction)

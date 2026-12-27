@@ -364,6 +364,7 @@ data class SessionProgress(
     val conspectCreatedAt: String,
     val conspectUpdatedAt: String,
     val conspectEtaSeconds: Long,
+    val recognizedSeconds: Long = 0L,
 )
 
 class ApiClient(context: Context) {
@@ -805,6 +806,7 @@ class ApiClient(context: Context) {
                     conspectCreatedAt = item.optString("conspectCreatedAt"),
                     conspectUpdatedAt = item.optString("conspectUpdatedAt"),
                     conspectEtaSeconds = item.optLong("conspectEtaSeconds"),
+                    recognizedSeconds = item.optLong("recognizedSeconds"),
                 )
             }
             ApiResult.Ok(values)
