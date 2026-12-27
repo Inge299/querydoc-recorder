@@ -113,6 +113,7 @@ fun ConspectReaderScreen(
     onStop: (String) -> Unit,
     onSeek: (String, Float) -> Unit,
     onPrepareAudio: (String) -> Unit,
+    onAudioTabChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -139,6 +140,10 @@ fun ConspectReaderScreen(
 
     LaunchedEffect(sessionId) {
         Analytics.track(context, "conspect_open")
+    }
+
+    LaunchedEffect(tab, showStudyKit) {
+        onAudioTabChanged(!showStudyKit && tab == 2)
     }
 
     DisposableEffect(sessionId) {

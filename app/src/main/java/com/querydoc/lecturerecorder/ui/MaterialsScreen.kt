@@ -70,6 +70,7 @@ private const val FREE_PLAN_ID = "free"
 @Composable
 fun MaterialsScreen(
     api: ApiClient,
+    showBack: Boolean = true,
     onBack: () -> Unit,
     onOpenConspects: () -> Unit,
     onOpenGroup: (StudyGroupSummary) -> Unit,
@@ -129,8 +130,10 @@ fun MaterialsScreen(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Назад", tint = Ink)
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Назад", tint = Ink)
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

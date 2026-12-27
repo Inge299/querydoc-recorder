@@ -204,7 +204,6 @@ fun RecorderScreen(
                 lingeringItemId = null
             }
             .statusBarsPadding()
-            .navigationBarsPadding()
             .then(if (isLandscape) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -450,52 +449,6 @@ fun RecorderScreen(
                         accent = Color(0xFF334155),
                         onClick = onStopRecording,
                     )
-                }
-            }
-        }
-
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenConspects),
-            shape = sectionShape,
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        ) {
-            Box(
-                modifier = Modifier.background(
-                    Brush.linearGradient(listOf(Color(0xFFEEF2FF), Color(0xFFE0E7FF))),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF4338CA), Color(0xFF7C6AE8))),
-                                RoundedCornerShape(12.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Материалы",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF1E1B4B),
-                        )
-                        Text(
-                            text = "Конспекты и группы",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF64748B),
-                        )
-                    }
-                    Icon(Icons.Filled.ChevronRight, contentDescription = "Открыть материалы", tint = Color(0xFF4338CA))
                 }
             }
         }
