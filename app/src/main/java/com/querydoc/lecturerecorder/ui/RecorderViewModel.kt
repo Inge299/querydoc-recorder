@@ -114,6 +114,7 @@ class RecorderViewModel(
         observeQueue()
         observePendingUploads()
         observeTelemetry()
+        observeWaveform()
         refreshUsage()
         startStorageTicker()
     }
@@ -166,6 +167,7 @@ class RecorderViewModel(
                 isRecording = true,
                 isRecordingPaused = false,
                 elapsedSeconds = 0L,
+                waveform = emptyList(),
                 statusText = "Идет запись"
             )
         }
@@ -917,6 +919,21 @@ class RecorderViewModel(
         }
     }
 
+    private fun observeWaveform() {
+        viewModelScope.launch {
+            while (true) {
+                val snapshot = state.value
+                if (snapshot.isRecording && !snapshot.isRecordingPaused) {
+                    val level = RecordingTelemetry.soundLevel.value
+                    _state.update { it.copy(waveform = (it.waveform + level).takeLast(28)) }
+                } else if (!snapshot.isRecording && snapshot.waveform.isNotEmpty()) {
+                    _state.update { it.copy(waveform = emptyList()) }
+                }
+                delay(80L)
+            }
+        }
+    }
+
     private fun startElapsedTicker() {
         elapsedJob?.cancel()
         elapsedJob = viewModelScope.launch {
@@ -1237,7 +1254,12 @@ class RecorderViewModel(
             conspectCreatedAt = conspectDetails?.conspectCreatedAt.orEmpty(),
             conspectEtaSeconds = conspectDetails?.conspectEtaSeconds ?: 0L,
             statusLabel = "",
-            deleteAfterLabel = ""
+            deleteAfterLabel = "",
+            uploadedDurationMs = sorted.indices
+                .filter { sorted[it].status == UploadStatus.UPLOADED }
+                .sumOf { chunkDurations.getOrElse(it) { 0L } },
+            recognizedSeconds = conspectDetails?.recognizedSeconds?.takeIf { it > 0L }
+                ?: if (recognized) totalDuration / 1000L else 0L
         )
         return SessionRow(item = item, sortKey = sorted.maxOfOrNull { it.createdAtMs } ?: createdAt)
     }
