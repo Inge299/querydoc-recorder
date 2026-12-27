@@ -802,17 +802,32 @@ class RecorderViewModel(
         }
     }
 
-    fun deleteRecordings(ids: Set<String>) {
+    fun deleteRecordings(ids: Set<String>, deleteEverywhere: Boolean = false) {
         if (ids.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            ids.forEach { id ->
-                val item = recordingsById[id] ?: return@forEach
-                if (state.value.currentPlaybackItemId == id) {
-                    withContext(Dispatchers.Main) { stopPlaybackInternal(clearItem = true) }
+        viewModelScope.launch {
+            if (deleteEverywhere) {
+                var failed = false
+                ids.forEach { id ->
+                    when (api.deleteAudioSession(id)) {
+                        is ApiResult.Ok -> deleteLocalPackage(id)
+                        is ApiResult.Failure -> failed = true
+                    }
                 }
-                item.chunkPaths.forEach { path ->
-                    runCatching { File(path).delete() }
-                    runCatching { dao.deleteByFilePath(path) }
+                if (failed) {
+                    _state.update { it.copy(statusText = "Не удалось удалить часть записей") }
+                }
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                ids.forEach { id ->
+                    val item = recordingsById[id] ?: return@forEach
+                    if (state.value.currentPlaybackItemId == id) {
+                        withContext(Dispatchers.Main) { stopPlaybackInternal(clearItem = true) }
+                    }
+                    item.chunkPaths.forEach { path ->
+                        runCatching { File(path).delete() }
+                        runCatching { dao.deleteByFilePath(path) }
+                    }
                 }
             }
         }
