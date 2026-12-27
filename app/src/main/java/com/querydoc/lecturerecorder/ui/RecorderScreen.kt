@@ -148,16 +148,16 @@ fun RecorderScreen(
         }
     }
 
-    LaunchedEffect(uiState.recordings.firstOrNull()?.id) {
-        val newestId = uiState.recordings.firstOrNull()?.id ?: return@LaunchedEffect
-        focusedItemId = newestId
-        listState.animateScrollToItem(0)
-    }
-
     LaunchedEffect(uiState.recordings) {
         val validIds = uiState.recordings.map { it.id }.toSet()
         selectedMap.keys.filter { it !in validIds }.forEach { selectedMap.remove(it) }
         if (selectedMap.none { it.value }) selectionMode = false
+    }
+
+    LaunchedEffect(focusedItemId, uiState.isPlayingLocalAudio, selectionMode) {
+        if (selectionMode || focusedItemId == null || uiState.isPlayingLocalAudio) return@LaunchedEffect
+        delay(5_000)
+        if (!selectionMode && !uiState.isPlayingLocalAudio) focusedItemId = null
     }
 
     LaunchedEffect(uiState.importState?.stage) {
@@ -580,7 +580,7 @@ fun RecorderScreen(
                             }
                             items(rows, key = { it.id }) { item ->
                             val isCurrent = item.id == uiState.currentPlaybackItemId
-                            val isFocused = isCurrent || focusedItemId == item.id || lingeringItemId == item.id
+                            val isFocused = focusedItemId == item.id || lingeringItemId == item.id || (isCurrent && uiState.isPlayingLocalAudio)
                             val progress = if (isCurrent) {
                                 val dur = uiState.playbackDurationMs.coerceAtLeast(1L)
                                 (uiState.playbackPositionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
