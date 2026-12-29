@@ -267,7 +267,7 @@ fun ConspectsScreen(
                 .fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
-            placeholder = { Text("Поиск по названию, предмету, тексту") },
+            placeholder = { Text("Поиск по конспектам") },
             leadingIcon = {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF64748B))
             },

@@ -86,9 +86,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.querydoc.lecturerecorder.data.remote.ApiClient
 import com.querydoc.lecturerecorder.data.remote.ApiResult
 import com.querydoc.lecturerecorder.diagnostics.Analytics
@@ -140,6 +143,7 @@ fun ConspectReaderScreen(
     var collapsedSections by remember(sessionId) { mutableStateOf(emptySet<String>()) }
     var bodyScale by remember(sessionId) { mutableFloatStateOf(1f) }
     var scrollTarget by remember { mutableStateOf<String?>(null) }
+    var scrollViewportTop by remember { mutableIntStateOf(0) }
     var positionRestored by remember(sessionId) { mutableStateOf(false) }
 
     LaunchedEffect(sessionId) {
@@ -243,12 +247,18 @@ fun ConspectReaderScreen(
     val sectionRequesters = remember(sessionId, bodyMarkdown) {
         sectionTitles.associateWith { BringIntoViewRequester() }.toMutableMap()
     }
+    val sectionPositions = remember(sessionId, bodyMarkdown) { mutableMapOf<String, Int>() }
     val searchHits = remember(searchQuery, bodyMarkdown) {
         searchConspectSections(bodyMarkdown, searchQuery)
     }
     LaunchedEffect(scrollTarget) {
         val target = scrollTarget ?: return@LaunchedEffect
-        sectionRequesters[target]?.bringIntoView()
+        val headingY = sectionPositions[target]
+        if (headingY != null) {
+            val current = conspectScrollState.value
+            val delta = headingY - scrollViewportTop
+            conspectScrollState.animateScrollTo((current + delta).coerceIn(0, conspectScrollState.maxValue))
+        }
         scrollTarget = null
     }
     fun pauseIfLeavingAudio(nextTab: Int) {
@@ -405,6 +415,7 @@ fun ConspectReaderScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(conspectScrollState)
+                        .onGloballyPositioned { scrollViewportTop = it.positionInRoot().y.roundToInt() }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Box(
@@ -449,6 +460,7 @@ fun ConspectReaderScreen(
                                     }
                                 },
                                 sectionRequesters = sectionRequesters,
+                                sectionPositions = sectionPositions,
                                 bodyScale = bodyScale,
                             )
                         }
