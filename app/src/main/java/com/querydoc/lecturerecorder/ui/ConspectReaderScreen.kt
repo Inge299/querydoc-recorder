@@ -255,9 +255,10 @@ fun ConspectReaderScreen(
         val target = scrollTarget ?: return@LaunchedEffect
         val headingY = sectionPositions[target]
         if (headingY != null) {
-            val current = conspectScrollState.value
-            val delta = headingY - scrollViewportTop
-            conspectScrollState.animateScrollTo((current + delta).coerceIn(0, conspectScrollState.maxValue))
+            // sectionPositions already refer to the scrollable content; adding
+            // the current scroll here would double-count it and land at the end.
+            val targetScroll = headingY - scrollViewportTop
+            conspectScrollState.animateScrollTo(targetScroll.coerceIn(0, conspectScrollState.maxValue))
         }
         scrollTarget = null
     }
