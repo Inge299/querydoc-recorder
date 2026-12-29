@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
@@ -790,10 +792,10 @@ fun GroupLibraryScreen(
                 Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            modifier = Modifier.size(46.dp).background(Color(0xFFEEF2FF), RoundedCornerShape(15.dp)),
+                            modifier = Modifier.size(36.dp).background(Color(0xFFF1F5F9), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.School, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(21.dp))
                         }
                         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(subject.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = GroupInk)
@@ -1003,7 +1005,7 @@ fun GroupLibraryScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                             ) {
-                                Icon(Icons.Filled.School, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Folder, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
                                 Text(
                                     inviteSubject?.name ?: "Выберите предмет",
                                     modifier = Modifier.weight(1f).padding(start = 8.dp),
@@ -1375,7 +1377,7 @@ private fun LibraryTab(
                         .padding(horizontal = 18.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(Icons.Filled.Group, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(34.dp))
+                    Icon(Icons.Filled.Description, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(34.dp))
                     Text(
                         "Пока пусто",
                         style = MaterialTheme.typography.titleSmall,
@@ -1410,7 +1412,15 @@ private fun LibraryTab(
                     colors = CardDefaults.cardColors(containerColor = GroupPaper),
                 ) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .background(Color(0xFFEEF2FF), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Description, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(
                                 item.title.ifBlank { "Конспект" },
                                 style = MaterialTheme.typography.titleMedium,
@@ -1488,7 +1498,7 @@ private fun SubjectsTab(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(Icons.Filled.School, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(34.dp))
+                    Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(34.dp))
                     Text(
                         "Пока нет предметов",
                         style = MaterialTheme.typography.titleSmall,
@@ -1527,11 +1537,11 @@ private fun SubjectsTab(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .background(Color(0xFFEEF2FF), RoundedCornerShape(12.dp)),
+                                .size(32.dp)
+                                .background(Color(0xFFF1F5F9), RoundedCornerShape(9.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.School, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(18.dp))
                         }
                         Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(
