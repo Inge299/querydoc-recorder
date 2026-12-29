@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 @Composable
 fun ConspectMarkdown(
@@ -44,6 +47,7 @@ fun ConspectMarkdown(
     collapsedSections: Set<String> = emptySet(),
     onToggleSection: ((String) -> Unit)? = null,
     sectionRequesters: Map<String, BringIntoViewRequester> = emptyMap(),
+    sectionPositions: MutableMap<String, Int>? = null,
     bodyScale: Float = 1f,
 ) {
     val lines = markdown.lines()
@@ -65,6 +69,13 @@ fun ConspectMarkdown(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (requester != null) Modifier.bringIntoViewRequester(requester) else Modifier)
+                        .then(
+                            if (sectionPositions != null) {
+                                Modifier.onGloballyPositioned {
+                                    sectionPositions[sectionTitle] = it.positionInRoot().y.roundToInt()
+                                }
+                            } else Modifier
+                        )
                         .then(if (onToggleSection != null) Modifier.clickable { onToggleSection(sectionTitle) } else Modifier)
                         .padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
