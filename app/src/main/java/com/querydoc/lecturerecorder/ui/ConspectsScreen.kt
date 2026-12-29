@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,10 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -119,6 +121,7 @@ fun ConspectsScreen(
     val conspectPrefs = remember { context.getSharedPreferences("conspect_prefs", android.content.Context.MODE_PRIVATE) }
     var sortByName by remember { mutableStateOf(conspectPrefs.getBoolean("sort_by_name", false)) }
     var searchQuery by remember { mutableStateOf("") }
+    var actionsMenuExpanded by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<ConspectSummary>?>(null) }
     var seenSessionIds by remember {
         mutableStateOf(conspectPrefs.getStringSet("seen_session_ids", emptySet())?.toSet() ?: emptySet())
@@ -224,22 +227,41 @@ fun ConspectsScreen(
                 color = Color(0xFF0F172A),
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { showSubjectsManager = true }) {
-                Icon(Icons.Filled.Category, contentDescription = "Предметы", tint = Color(0xFF4338CA))
-            }
-            IconButton(onClick = {
-                sortByName = !sortByName
-                conspectPrefs.edit().putBoolean("sort_by_name", sortByName).apply()
-                Toast.makeText(context, if (sortByName) "Сортировка по названию" else "Сортировка по времени", Toast.LENGTH_SHORT).show()
-            }) {
-                Icon(
-                    Icons.Filled.Sort,
-                    contentDescription = if (sortByName) "Сортировать по времени" else "Сортировать по названию",
-                    tint = if (sortByName) Color(0xFF4338CA) else Color(0xFF94A3B8),
-                )
-            }
-            IconButton(onClick = { reload += 1 }) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Обновить", tint = Color(0xFF4338CA))
+            Box {
+                IconButton(onClick = { actionsMenuExpanded = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Действия библиотеки", tint = Color(0xFF4338CA))
+                }
+                DropdownMenu(
+                    expanded = actionsMenuExpanded,
+                    onDismissRequest = { actionsMenuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Предметы") },
+                        leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null, tint = Color(0xFF4338CA)) },
+                        onClick = {
+                            actionsMenuExpanded = false
+                            showSubjectsManager = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (sortByName) "Сортировать по времени" else "Сортировать по названию") },
+                        leadingIcon = { Icon(Icons.Filled.Sort, contentDescription = null, tint = Color(0xFF4338CA)) },
+                        onClick = {
+                            actionsMenuExpanded = false
+                            sortByName = !sortByName
+                            conspectPrefs.edit().putBoolean("sort_by_name", sortByName).apply()
+                            Toast.makeText(context, if (sortByName) "Сортировка по названию" else "Сортировка по времени", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Обновить") },
+                        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color(0xFF4338CA)) },
+                        onClick = {
+                            actionsMenuExpanded = false
+                            reload += 1
+                        },
+                    )
+                }
             }
         }
 
@@ -431,26 +453,41 @@ fun ConspectsScreen(
                         }
                         if (subject in expandedSubjects) {
                             items(rows, key = { it.sessionId }) { item ->
-                            ConspectRow(
-                                item = item,
-                                hasLocalCopy = item.sessionId in cachedIds,
-                                hasUnread = item.sessionId !in seenSessionIds,
-                                onClick = {
-                                    seenSessionIds = seenSessionIds + item.sessionId
-                                    conspectPrefs.edit()
-                                        .putStringSet("seen_session_ids", seenSessionIds)
-                                        .apply()
-                                    onOpen(item)
-                                },
-                                onRemoveLocal = {
-                                    onDeleteLocalPackage(item.sessionId)
-                                    cachedIds = cachedIds - item.sessionId
-                                    if (offline) items = items.filterNot { it.sessionId == item.sessionId }
-                                    Toast.makeText(context, "Пакет удалён с устройства", Toast.LENGTH_SHORT).show()
-                                },
-                                onDeleteRemote = { deleteTarget = item },
-                                onEditSubject = { subjectTarget = item },
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp)
+                                    .height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .fillMaxHeight()
+                                        .background(Color(0xFFDDE4FF), RoundedCornerShape(2.dp)),
+                                )
+                                ConspectRow(
+                                    item = item,
+                                    hasLocalCopy = item.sessionId in cachedIds,
+                                    hasUnread = item.sessionId !in seenSessionIds,
+                                    onClick = {
+                                        seenSessionIds = seenSessionIds + item.sessionId
+                                        conspectPrefs.edit()
+                                            .putStringSet("seen_session_ids", seenSessionIds)
+                                            .apply()
+                                        onOpen(item)
+                                    },
+                                    onRemoveLocal = {
+                                        onDeleteLocalPackage(item.sessionId)
+                                        cachedIds = cachedIds - item.sessionId
+                                        if (offline) items = items.filterNot { it.sessionId == item.sessionId }
+                                        Toast.makeText(context, "Пакет удалён с устройства", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteRemote = { deleteTarget = item },
+                                    onEditSubject = { subjectTarget = item },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             }
                         }
                     }
@@ -696,32 +733,27 @@ private fun ReviewQueueCard(items: List<ReviewQueueItem>, onOpenSubject: (String
 
 @Composable
 private fun SubjectHeader(subject: String, count: Int, hasUnread: Boolean, examDays: Long?, lastLectureDate: String, expanded: Boolean, onToggle: () -> Unit) {
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .background(Color(0xFFF1F5F9), RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(Color(0xFFE0E7FF), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF3730A3), modifier = Modifier.size(23.dp))
-            }
+            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(20.dp))
+        }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         subject,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF1E1B4B),
                         maxLines = 1,
@@ -763,7 +795,6 @@ private fun SubjectHeader(subject: String, count: Int, hasUnread: Boolean, examD
                 tint = Color(0xFF64748B),
             )
         }
-    }
 }
 
 @Composable
@@ -775,15 +806,17 @@ private fun ConspectRow(
     onRemoveLocal: () -> Unit,
     onDeleteRemote: () -> Unit,
     onEditSubject: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F7FF)),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8ECF3)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -794,28 +827,19 @@ private fun ConspectRow(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF5B4BC4), Color(0xFF8B7DE8)))),
+                    .background(Color(0xFFEEF2FF)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                Icon(Icons.Filled.Description, contentDescription = null, tint = Color(0xFF4338CA), modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "КОНСПЕКТ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF6D5AE6),
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                    )
                     if (hasUnread) {
                         Box(
                             modifier = Modifier
-                                .padding(start = 6.dp)
                                 .size(7.dp)
                                 .background(Color(0xFF4338CA), CircleShape),
                         )
@@ -864,30 +888,6 @@ private fun ConspectRow(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .clickable(onClick = onEditSubject),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = when {
-                            item.subject.isBlank() -> "Без предмета"
-                            item.subjectId.isBlank() -> "${displaySubject(item.subject)} · подтвердить"
-                            else -> displaySubject(item.subject)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.subjectId.isBlank()) Color(0xFFB45309) else Color(0xFF7C6AE8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "Изменить предмет",
-                        tint = if (item.subjectId.isBlank()) Color(0xFFB45309) else Color(0xFF94A3B8),
-                        modifier = Modifier.padding(start = 4.dp).size(12.dp),
-                    )
-                }
                 Text(
                     text = displayTitle(conspectTitle(item)),
                     style = MaterialTheme.typography.titleMedium,
@@ -895,7 +895,7 @@ private fun ConspectRow(
                     color = Color(0xFF1E1B4B),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
                 if (item.preview.isNotBlank()) {
                     Text(
