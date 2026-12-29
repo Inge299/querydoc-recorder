@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -497,7 +496,7 @@ private fun GroupCard(group: StudyGroupSummary, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (group.role == "teacher") Icons.Filled.School else Icons.Filled.Group,
+                    Icons.Filled.Group,
                     contentDescription = null,
                     tint = roleColor,
                     modifier = Modifier.size(23.dp),

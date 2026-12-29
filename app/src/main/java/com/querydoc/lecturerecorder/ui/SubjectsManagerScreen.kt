@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -262,10 +263,18 @@ fun SubjectsManagerScreen(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(Color(0xFFF1F5F9), RoundedCornerShape(9.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(18.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(displaySubjectName(subject.name), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 val deadline = deadlineFor(subject)
                                 val days = deadline?.daysUntil()
