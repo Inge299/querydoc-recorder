@@ -79,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -144,6 +145,8 @@ fun ConspectReaderScreen(
     var bodyScale by remember(sessionId) { mutableFloatStateOf(1f) }
     var scrollTarget by remember { mutableStateOf<String?>(null) }
     var scrollViewportTop by remember { mutableIntStateOf(0) }
+    var scrollViewportHeight by remember { mutableIntStateOf(0) }
+    var fontAnchor by remember { mutableStateOf<FontAnchor?>(null) }
     var positionRestored by remember(sessionId) { mutableStateOf(false) }
 
     LaunchedEffect(sessionId) {
@@ -261,6 +264,50 @@ fun ConspectReaderScreen(
             conspectScrollState.animateScrollTo(targetScroll.coerceIn(0, conspectScrollState.maxValue))
         }
         scrollTarget = null
+    }
+    fun captureFontAnchor(): FontAnchor {
+        val scroll = conspectScrollState.value
+        val max = conspectScrollState.maxValue
+        val total = max + scrollViewportHeight
+        if (max <= 0 || total <= 0) return FontAnchor(null, 0f)
+        val sections = sectionPositions.entries
+            .map { entry -> entry.key to (entry.value - scrollViewportTop) }
+            .sortedBy { it.second }
+        val current = sections.lastOrNull { it.second <= scroll + 1 }
+        if (current == null || current.second < 0) {
+            return FontAnchor(null, (scroll.toFloat() / max.toFloat()).coerceIn(0f, 1f))
+        }
+        val next = sections.firstOrNull { it.second > current.second }?.second ?: total
+        val span = (next - current.second).coerceAtLeast(1)
+        return FontAnchor(
+            title = current.first,
+            fraction = ((scroll - current.second).toFloat() / span.toFloat()).coerceIn(0f, 1f),
+        )
+    }
+    LaunchedEffect(bodyScale, fontAnchor) {
+        val anchor = fontAnchor ?: return@LaunchedEffect
+        // Let the resized markdown be laid out and report fresh section offsets.
+        withFrameNanos { }
+        withFrameNanos { }
+        val max = conspectScrollState.maxValue
+        val target = if (anchor.title == null) {
+            (anchor.fraction * max.toFloat()).roundToInt()
+        } else {
+            val start = sectionPositions[anchor.title]?.minus(scrollViewportTop)
+            if (start == null) {
+                (anchor.fraction * max.toFloat()).roundToInt()
+            } else {
+                val total = max + scrollViewportHeight
+                val next = sectionPositions.entries
+                    .map { it.value - scrollViewportTop }
+                    .filter { it > start }
+                    .minOrNull() ?: total
+                val span = (next - start).coerceAtLeast(1)
+                (start + anchor.fraction * span.toFloat()).roundToInt()
+            }
+        }
+        conspectScrollState.scrollTo(target.coerceIn(0, max))
+        fontAnchor = null
     }
     fun pauseIfLeavingAudio(nextTab: Int) {
         if (pauseAudioOnLeave && tab == 2 && nextTab != 2 && playerState.currentPlaybackItemId == sessionId) {
@@ -391,6 +438,7 @@ fun ConspectReaderScreen(
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = {
+                        fontAnchor = captureFontAnchor()
                         bodyScale = when {
                             bodyScale < 1.1f -> 1.15f
                             bodyScale < 1.25f -> 1.3f
@@ -416,7 +464,10 @@ fun ConspectReaderScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(conspectScrollState)
-                        .onGloballyPositioned { scrollViewportTop = it.positionInRoot().y.roundToInt() }
+                        .onGloballyPositioned {
+                            scrollViewportTop = it.positionInRoot().y.roundToInt()
+                            scrollViewportHeight = it.size.height
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Box(
@@ -1254,3 +1305,5 @@ private fun ReaderError(message: String, onRetry: () -> Unit) {
         Button(onClick = onRetry) { Text("Повторить") }
     }
 }
+
+private data class FontAnchor(val title: String?, val fraction: Float)
