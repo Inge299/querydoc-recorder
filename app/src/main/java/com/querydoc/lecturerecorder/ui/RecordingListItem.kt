@@ -17,6 +17,7 @@ data class RecordingListItem(
     val uploadedChunks: Int,
     val totalChunks: Int,
     val conspectStatus: String,
+    val conspectSubject: String = "",
     val conspectCreatedAt: String,
     val conspectEtaSeconds: Long,
     val statusLabel: String,
