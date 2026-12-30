@@ -375,6 +375,7 @@ class MainActivity : ComponentActivity() {
                             onDismissImport = viewModel::clearImportState,
                             unreadNotifications = unreadNotifications,
                             onOpenNotifications = { showNotifications = true },
+                            onOpenConspect = { readerSession = it },
                             isMinor = isMinor,
                         )
                             "legal" -> LegalScreen(onBack = { showLegal = false })

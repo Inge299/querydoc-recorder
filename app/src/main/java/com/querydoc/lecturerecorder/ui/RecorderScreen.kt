@@ -68,7 +68,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -131,19 +130,15 @@ fun RecorderScreen(
     onDismissImport: () -> Unit,
     unreadNotifications: Int,
     onOpenNotifications: () -> Unit,
+    onOpenConspect: (String) -> Unit = {},
     isMinor: Boolean = false,
 ) {
     val uiState by state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    var focusedItemId by remember { mutableStateOf<String?>(null) }
-    var lingeringItemId by remember { mutableStateOf<String?>(null) }
-    var lastPlayingItemId by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     val selectedMap = remember { mutableStateMapOf<String, Boolean>() }
-    val seekByItem = remember { mutableStateMapOf<String, Float>() }
     var deleteTargets by remember { mutableStateOf<Set<String>?>(null) }
     val selectedIds: Set<String> = selectedMap.filterValues { it }.keys
-    val rootTapInteraction = remember { MutableInteractionSource() }
 
     LaunchedEffect(uiState.isRecording, uiState.energySaverEnabled) {
         if (uiState.isRecording && uiState.energySaverEnabled) {
@@ -159,12 +154,6 @@ fun RecorderScreen(
         if (selectedMap.none { it.value }) selectionMode = false
     }
 
-    LaunchedEffect(focusedItemId, uiState.isPlayingLocalAudio, selectionMode) {
-        if (selectionMode || focusedItemId == null || uiState.isPlayingLocalAudio) return@LaunchedEffect
-        delay(5_000)
-        if (!selectionMode && !uiState.isPlayingLocalAudio) focusedItemId = null
-    }
-
     LaunchedEffect(uiState.importState?.stage) {
         if (uiState.importState?.stage == ImportStage.READY) {
             delay(8_000)
@@ -172,22 +161,6 @@ fun RecorderScreen(
         }
     }
 
-    LaunchedEffect(uiState.isPlayingLocalAudio, uiState.currentPlaybackItemId) {
-        if (uiState.isPlayingLocalAudio) {
-            lastPlayingItemId = uiState.currentPlaybackItemId
-            return@LaunchedEffect
-        }
-        val finishedId = lastPlayingItemId ?: return@LaunchedEffect
-        val finishedNow = uiState.currentPlaybackItemId == finishedId &&
-            uiState.playbackDurationMs > 0L &&
-            uiState.playbackPositionMs >= (uiState.playbackDurationMs - 800L)
-        if (finishedNow) {
-            lingeringItemId = finishedId
-            focusedItemId = null
-            delay(1600)
-            if (lingeringItemId == finishedId) lingeringItemId = null
-        }
-    }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val sectionShape = RoundedCornerShape(14.dp)
@@ -198,14 +171,6 @@ fun RecorderScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF4F6FB))
-            .clickable(
-                interactionSource = rootTapInteraction,
-                indication = null,
-                enabled = !selectionMode
-            ) {
-                focusedItemId = null
-                lingeringItemId = null
-            }
             .statusBarsPadding()
             .then(if (isLandscape) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(8.dp),
@@ -560,8 +525,6 @@ fun RecorderScreen(
                                 indication = null,
                                 enabled = !selectionMode
                             ) {
-                                focusedItemId = null
-                                lingeringItemId = null
                             },
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -572,29 +535,15 @@ fun RecorderScreen(
                             }
                             items(rows, key = { it.id }) { item ->
                             val isCurrent = item.id == uiState.currentPlaybackItemId
-                            val isFocused = focusedItemId == item.id || lingeringItemId == item.id || (isCurrent && uiState.isPlayingLocalAudio)
-                            val progress = if (isCurrent) {
-                                val dur = uiState.playbackDurationMs.coerceAtLeast(1L)
-                                (uiState.playbackPositionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                seekByItem[item.id] ?: 0f
-                            }
                             RecordingItemRow(
                                 item = item,
                                 isCurrent = isCurrent,
-                                isFocused = isFocused,
                                 isSelected = selectedMap[item.id] == true,
                                 isSelectionMode = selectionMode,
                                 isRecordingNow = uiState.isRecording,
                                 isPlayingNow = isCurrent && uiState.isPlayingLocalAudio,
                                 isPausedNow = isCurrent && uiState.isPlaybackPaused,
-                                progress = progress,
-                                playbackPositionMs = if (isCurrent) uiState.playbackPositionMs else (item.durationMs * progress).toLong(),
-                                playbackDurationMs = if (isCurrent) uiState.playbackDurationMs else item.durationMs,
-                                onFocus = {
-                                    focusedItemId = item.id
-                                    lingeringItemId = null
-                                },
+                                onOpenConspect = { onOpenConspect(item.id) },
                                 onEnterSelection = {
                                     selectionMode = true
                                     selectedMap[item.id] = !(selectedMap[item.id] ?: false)
@@ -602,11 +551,6 @@ fun RecorderScreen(
                                 onToggleSelection = { selectedMap[item.id] = !(selectedMap[item.id] ?: false) },
                                 onPlay = { id, start -> onPlayRecording(id, start) },
                                 onPause = onPausePlaybackForItem,
-                                onStop = onStopPlaybackForItem,
-                                onSeek = { id, value ->
-                                    seekByItem[id] = value
-                                    onSeekRecording(id, value)
-                                },
                                 onRequestConspect = onRequestConspect
                             )
                             }
@@ -634,9 +578,6 @@ fun RecorderScreen(
                             deleteTargets = null
                             targets.forEach {
                                 selectedMap.remove(it)
-                                seekByItem.remove(it)
-                                if (focusedItemId == it) focusedItemId = null
-                                if (lingeringItemId == it) lingeringItemId = null
                             }
                             selectionMode = false
                             onDeleteRecordings(targets, false)
@@ -647,9 +588,6 @@ fun RecorderScreen(
                             deleteTargets = null
                             targets.forEach {
                                 selectedMap.remove(it)
-                                seekByItem.remove(it)
-                                if (focusedItemId == it) focusedItemId = null
-                                if (lingeringItemId == it) lingeringItemId = null
                             }
                             selectionMode = false
                             onDeleteRecordings(targets, true)
@@ -758,26 +696,18 @@ private fun IconChip(icon: ImageVector, contentDescription: String, enabled: Boo
 private fun RecordingItemRow(
     item: RecordingListItem,
     isCurrent: Boolean,
-    isFocused: Boolean,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     isRecordingNow: Boolean,
     isPlayingNow: Boolean,
     isPausedNow: Boolean,
-    progress: Float,
-    playbackPositionMs: Long,
-    playbackDurationMs: Long,
-    onFocus: () -> Unit,
+    onOpenConspect: () -> Unit,
     onEnterSelection: () -> Unit,
     onToggleSelection: () -> Unit,
     onPlay: (String, Float?) -> Unit,
     onPause: (String) -> Unit,
-    onStop: (String) -> Unit,
-    onSeek: (String, Float) -> Unit,
     onRequestConspect: (String) -> Unit
 ) {
-    val safeDuration = playbackDurationMs.coerceAtLeast(1L)
-    var sliderState by remember(progress, safeDuration) { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val isRecognizing = item.conspectStatus == "queued" || item.conspectStatus == "running"
     var clockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val recognitionCreatedMs = remember(item.conspectCreatedAt) {
@@ -793,7 +723,17 @@ private fun RecordingItemRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (isSelectionMode) onToggleSelection() else onFocus() },
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelection()
+                    } else if (item.conspectStatus == "completed") {
+                        onOpenConspect()
+                    } else if (isCurrent && isPlayingNow) {
+                        onPause(item.id)
+                    } else {
+                        onPlay(item.id, null)
+                    }
+                },
                 onLongClick = { if (isSelectionMode) onToggleSelection() else onEnterSelection() }
             ),
         colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFFDDEAFD) else Color.White),
@@ -853,14 +793,29 @@ private fun RecordingItemRow(
                     }
                 }
                 Text(
-                    text = if (isCurrent) {
-                        "${formatDurationMs(playbackPositionMs)}/${formatDurationMs(safeDuration)}"
-                    } else {
-                        formatDurationMs(safeDuration)
-                    },
+                    text = formatDurationMs(item.durationMs),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF475569)
                 )
+                if (!isSelectionMode && !isRecordingNow) {
+                    IconButton(
+                        modifier = Modifier.size(36.dp),
+                        onClick = {
+                            if (isCurrent && isPlayingNow) onPause(item.id) else onPlay(item.id, null)
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrent && isPlayingNow) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = when {
+                                isCurrent && isPlayingNow -> "Пауза"
+                                isCurrent && isPausedNow -> "Продолжить"
+                                else -> "Слушать"
+                            },
+                            tint = Color(0xFF4338CA),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
             val uploadFraction = if (item.totalChunks > 0) {
                 item.uploadedChunks.toFloat() / item.totalChunks.toFloat()
@@ -949,66 +904,8 @@ private fun RecordingItemRow(
                     }
                 }
             }
-            if (isFocused) {
-                if (!isRecordingNow) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        IconButton(modifier = Modifier.size(26.dp), onClick = {
-                            if (isPlayingNow) {
-                                onStop(item.id)
-                            } else if (isPausedNow) {
-                                onPlay(item.id, null)
-                            } else {
-                                onPlay(item.id, sliderState)
-                            }
-                        }) {
-                            Icon(
-                                imageVector = if (isPlayingNow) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlayingNow) "Стоп" else "Воспроизвести",
-                                tint = Color(0xFF0F172A),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        IconButton(
-                            modifier = Modifier.size(26.dp),
-                            onClick = { onPause(item.id) },
-                            enabled = isCurrent && (isPlayingNow || isPausedNow)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Pause,
-                                contentDescription = "Пауза",
-                                tint = if (isCurrent && (isPlayingNow || isPausedNow)) Color(0xFF0F172A) else Color(0xFF94A3B8),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        if (item.status == UploadStatus.UPLOADED) {
-                            IconButton(
-                                modifier = Modifier.size(26.dp),
-                                onClick = { onRequestConspect(item.id) }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Description,
-                                    contentDescription = "Сделать конспект",
-                                    tint = Color(0xFF4338CA),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Slider(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(20.dp),
-                            value = sliderState,
-                            onValueChange = { sliderState = it },
-                            onValueChangeFinished = { onSeek(item.id, sliderState) },
-                            valueRange = 0f..1f
-                        )
-                    }
-                }
-            }
+
+
         }
     }
 }
