@@ -2,18 +2,25 @@ package com.querydoc.lecturerecorder.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +43,14 @@ import com.querydoc.lecturerecorder.diagnostics.Analytics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val LEGAL_SITE = "https://querydoc.ru"
+// Mirrors LEGAL.updatedAt in apps/web/lib/legal.ts. Update together with legal texts.
+private const val LEGAL_VERSION = "10.12.2026"
+
+private fun openLegalLink(context: android.content.Context, path: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$LEGAL_SITE$path"))) }
+}
+
 @Composable
 fun RegisterScreen(api: ApiClient, onBack: () -> Unit, onCompleted: () -> Unit) {
     val context = LocalContext.current
@@ -49,6 +64,16 @@ fun RegisterScreen(api: ApiClient, onBack: () -> Unit, onCompleted: () -> Unit) 
     var callCheckId by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var ageConfirmed by remember { mutableStateOf(false) }
+    var ageGroup by remember { mutableStateOf("") }
+    var guardianName by remember { mutableStateOf("") }
+    var guardianContact by remember { mutableStateOf("") }
+    var guardianConsent by remember { mutableStateOf(false) }
+    var consentAccepted by remember { mutableStateOf(false) }
+    val isMinor = ageGroup == "16_17"
+    val canSubmit = phone.isNotBlank() && password.isNotBlank() && confirm.isNotBlank() &&
+        ageConfirmed && ageGroup.isNotBlank() && consentAccepted &&
+        (!isMinor || (guardianName.trim().length >= 2 && guardianContact.trim().length >= 3 && guardianConsent))
 
     fun openDialer() {
         val normalized = callPhone.replace(Regex("[^+0-9]"), "")
@@ -120,6 +145,69 @@ fun RegisterScreen(api: ApiClient, onBack: () -> Unit, onCompleted: () -> Unit) 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).clickable { ageConfirmed = !ageConfirmed },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = ageConfirmed, onCheckedChange = null)
+                Text("Мне исполнилось 16 лет", style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("Возрастная группа", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = ageGroup == "16_17", onClick = { ageGroup = "16_17" })
+                Text("16–17 лет", style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = ageGroup == "18_plus",
+                    onClick = {
+                        ageGroup = "18_plus"
+                        guardianConsent = false
+                    },
+                )
+                Text("18 лет и старше", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (isMinor) {
+                Text("Данные законного представителя", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                OutlinedTextField(
+                    value = guardianName,
+                    onValueChange = { guardianName = it.take(200) },
+                    label = { Text("ФИО законного представителя") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                OutlinedTextField(
+                    value = guardianContact,
+                    onValueChange = { guardianContact = it.take(200) },
+                    label = { Text("Телефон или email законного представителя") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clickable { guardianConsent = !guardianConsent },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = guardianConsent, onCheckedChange = null)
+                    Text("Законный представитель дал согласие на обработку ПД", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).clickable { consentAccepted = !consentAccepted },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = consentAccepted, onCheckedChange = null)
+                Text("Я ознакомлен(а) и даю согласие на обработку персональных данных", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = { openLegalLink(context, "/consent") }, contentPadding = PaddingValues(4.dp)) { Text("Согласие", style = MaterialTheme.typography.labelSmall) }
+                TextButton(onClick = { openLegalLink(context, "/privacy") }, contentPadding = PaddingValues(4.dp)) { Text("Политика", style = MaterialTheme.typography.labelSmall) }
+                TextButton(onClick = { openLegalLink(context, "/offer") }, contentPadding = PaddingValues(4.dp)) { Text("Оферта", style = MaterialTheme.typography.labelSmall) }
+            }
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
             Button(
                 onClick = {
@@ -136,10 +224,32 @@ fun RegisterScreen(api: ApiClient, onBack: () -> Unit, onCompleted: () -> Unit) 
                         error = "Имя или никнейм должен быть не короче 2 символов"
                         return@Button
                     }
+                    if (!ageConfirmed || ageGroup.isBlank()) {
+                        error = "Подтвердите возраст и выберите возрастную группу"
+                        return@Button
+                    }
+                    if (!consentAccepted) {
+                        error = "Подтвердите согласие на обработку персональных данных"
+                        return@Button
+                    }
+                    if (isMinor && (guardianName.trim().length < 2 || guardianContact.trim().length < 3 || !guardianConsent)) {
+                        error = "Укажите данные законного представителя и подтвердите его согласие"
+                        return@Button
+                    }
                     busy = true
                     error = ""
                     scope.launch {
-                        when (val result = api.register(phone, password, displayName)) {
+                        when (val result = api.register(
+                            phone = phone,
+                            password = password,
+                            displayName = displayName,
+                            consentAccepted = consentAccepted,
+                            consentVersion = LEGAL_VERSION,
+                            ageGroup = ageGroup,
+                            guardianName = if (isMinor) guardianName.trim() else "",
+                            guardianContact = if (isMinor) guardianContact.trim() else "",
+                            guardianConsent = isMinor && guardianConsent,
+                        )) {
                             is ApiResult.Ok -> {
                                 if (result.value.callCheckId.isBlank()) {
                                     error = result.value.message.ifBlank { "Не удалось начать подтверждение телефона" }
@@ -154,7 +264,7 @@ fun RegisterScreen(api: ApiClient, onBack: () -> Unit, onCompleted: () -> Unit) 
                         busy = false
                     }
                 },
-                enabled = phone.isNotBlank() && password.isNotBlank() && confirm.isNotBlank() && !busy,
+                enabled = canSubmit && !busy,
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             ) {
                 if (busy) CircularProgressIndicator(modifier = Modifier.padding(end = 10.dp)) else Text("Зарегистрироваться")
@@ -344,7 +454,12 @@ private fun AuthScreenShell(
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
