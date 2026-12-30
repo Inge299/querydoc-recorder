@@ -136,6 +136,7 @@ data class AccountSummary(
     val displayName: String = "",
     val currentTariff: String = "",
     val tariffEndDate: String = "",
+    val isMinor: Boolean = false,
 )
 
 data class PlanInfo(
@@ -424,11 +425,27 @@ class ApiClient(context: Context) {
         }
     }
 
-    suspend fun register(phone: String, password: String, displayName: String = ""): ApiResult<AuthChallenge> = withContext(Dispatchers.IO) {
+    suspend fun register(
+        phone: String,
+        password: String,
+        displayName: String = "",
+        consentAccepted: Boolean,
+        consentVersion: String,
+        ageGroup: String,
+        guardianName: String = "",
+        guardianContact: String = "",
+        guardianConsent: Boolean = false,
+    ): ApiResult<AuthChallenge> = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("login", phone.trim())
             .put("password", password)
             .put("displayName", displayName.trim())
+            .put("consentAccepted", consentAccepted)
+            .put("consentVersion", consentVersion)
+            .put("ageGroup", ageGroup)
+            .put("guardianName", guardianName.trim())
+            .put("guardianContact", guardianContact.trim())
+            .put("guardianConsent", guardianConsent)
             .toString()
         val request = Request.Builder()
             .url("$baseUrl/api/auth/register")
@@ -944,6 +961,7 @@ class ApiClient(context: Context) {
                     displayName = user.optString("displayName"),
                     currentTariff = user.optString("currentTariff"),
                     tariffEndDate = user.optString("tariffEndDate"),
+                    isMinor = user.optBoolean("isMinor", false),
                 ),
             )
         }

@@ -58,6 +58,7 @@ class RecorderViewModel(
     private val api = AppGraph.apiClient(app)
     private val conspectJobs = mutableSetOf<String>()
     private val idleMicMonitor = IdleMicLevelMonitor(app)
+    private var isMinorAccount = false
     private val initialMaxRecordingMinutes = RecordingLimitStore.current(app)
     private val initialAudioRetentionDays = AudioStorageStore.retentionDays(app)
     private val initialAudioStorageLimitGb = (AudioStorageStore.limitBytes(app) / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1)
@@ -142,7 +143,20 @@ class RecorderViewModel(
         }
     }
 
+    fun setMinorStatus(minor: Boolean) {
+        isMinorAccount = minor
+        if (minor) {
+            idleMicMonitor.stop()
+        } else {
+            startIdleMicIfAllowed()
+        }
+    }
+
     fun startRecording() {
+        if (isMinorAccount) {
+            _state.update { it.copy(statusText = "Запись аудио доступна с 18 лет") }
+            return
+        }
         if (!state.value.hasMicPermission) {
             _state.update { it.copy(statusText = "Разрешите доступ к микрофону") }
             return
@@ -1059,7 +1073,7 @@ class RecorderViewModel(
     }
 
     private fun startIdleMicIfAllowed() {
-        if (appForeground && state.value.hasMicPermission && !state.value.isRecording) {
+        if (appForeground && state.value.hasMicPermission && !state.value.isRecording && !isMinorAccount) {
             idleMicMonitor.start()
         }
     }

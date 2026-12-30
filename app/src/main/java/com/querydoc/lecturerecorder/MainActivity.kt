@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val onboardingPrefs = remember { applicationContext.getSharedPreferences("onboarding", MODE_PRIVATE) }
             var loggedIn by remember { mutableStateOf(api.hasSession()) }
+            var isMinor by remember { mutableStateOf(false) }
             var onboardingDone by rememberSaveable { mutableStateOf(onboardingPrefs.getBoolean("done", false)) }
             var showRegister by rememberSaveable { mutableStateOf(false) }
             var showRecovery by rememberSaveable { mutableStateOf(false) }
@@ -269,8 +270,17 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(loggedIn) {
                 if (loggedIn) {
-                    api.me()
+                    when (val account = api.me()) {
+                        is ApiResult.Ok -> isMinor = account.value.isMinor
+                        is ApiResult.Failure -> Unit
+                    }
+                } else {
+                    isMinor = false
                 }
+            }
+            LaunchedEffect(isMinor) {
+                if (isMinor) showImportSource = false
+                viewModel.setMinorStatus(isMinor)
             }
             LaunchedEffect(showSettings, showConspects, readerSession) {
                 if (!showSettings && !showConspects && readerSession == null) {
@@ -364,7 +374,8 @@ class MainActivity : ComponentActivity() {
                             onOpenImport = { showImportSource = true },
                             onDismissImport = viewModel::clearImportState,
                             unreadNotifications = unreadNotifications,
-                            onOpenNotifications = { showNotifications = true }
+                            onOpenNotifications = { showNotifications = true },
+                            isMinor = isMinor,
                         )
                             "legal" -> LegalScreen(onBack = { showLegal = false })
                             "materials" -> MaterialsScreen(

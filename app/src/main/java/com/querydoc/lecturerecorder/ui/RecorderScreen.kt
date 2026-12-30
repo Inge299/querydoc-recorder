@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.DoneAll
@@ -128,7 +129,8 @@ fun RecorderScreen(
     onOpenImport: () -> Unit,
     onDismissImport: () -> Unit,
     unreadNotifications: Int,
-    onOpenNotifications: () -> Unit
+    onOpenNotifications: () -> Unit,
+    isMinor: Boolean = false,
 ) {
     val uiState by state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -286,7 +288,7 @@ fun RecorderScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!activeRecording) {
+                    if (!activeRecording && !isMinor) {
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -419,7 +421,20 @@ fun RecorderScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!uiState.isRecording) {
+                if (isMinor && !uiState.isRecording) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(20.dp))
+                        Text(
+                            "Запись и импорт аудио доступны с 18 лет — голос не обрабатывается.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF64748B),
+                        )
+                    }
+                } else if (!uiState.isRecording) {
                     ControlButton(
                         icon = Icons.Filled.FiberManualRecord,
                         label = "Запись",
@@ -525,7 +540,7 @@ fun RecorderScreen(
                             color = Color(0xFF334155),
                         )
                         Text(
-                            text = "Нажмите «Запись» или «Импорт», чтобы начать",
+                            text = if (isMinor) "Записи аудио для аккаунтов 16–17 лет недоступны." else "Нажмите «Запись» или «Импорт», чтобы начать",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF64748B),
                             modifier = Modifier.padding(top = 4.dp),
