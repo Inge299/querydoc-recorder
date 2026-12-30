@@ -279,10 +279,10 @@ private fun latexToReadable(raw: String): String {
     value = value.replace(Regex("""\\sqrt\{([^{}]*)\}"""), "√($1)")
     value = value.replace(Regex("""\\(left|right|,|;|!|quad|qquad)"""), "")
     greekCommands.forEach { (command, symbol) -> value = value.replace("\\" + command, symbol) }
-    value = value.replace("{", "").replace("}", "")
-    value = value.replace("\\", "")
     value = renderScripts(value, '^', superscripts)
     value = renderScripts(value, '_', subscripts)
+    value = value.replace("{", "").replace("}", "")
+    value = value.replace("\\", "")
     return value.replace(Regex("""\s+"""), " ").trim()
 }
 
@@ -296,15 +296,52 @@ private fun renderScripts(value: String, marker: Char, map: Map<Char, Char>): St
             index += 1
             continue
         }
-        val next = value[index + 1]
-        val mapped = map[next]
-        if (mapped != null) {
-            result.append(mapped)
-            index += 2
+
+        var nextIndex = index + 1
+        var token: String? = null
+        if (value[nextIndex] == '{') {
+            var depth = 0
+            var end = nextIndex
+            while (end < value.length) {
+                when (value[end]) {
+                    '{' -> depth += 1
+                    '}' -> {
+                        depth -= 1
+                        if (depth == 0) break
+                    }
+                }
+                end += 1
+            }
+            if (depth == 0 && end < value.length) {
+                token = value.substring(nextIndex + 1, end)
+                nextIndex = end + 1
+            }
         } else {
+            // Models often write 10^30 instead of 10^{30}; treat a run of
+            // digits (with sign) as the exponent/subscript.
+            var end = nextIndex
+            if (value[end] == '-' || value[end] == '+') end += 1
+            if (end < value.length && value[end].isDigit()) {
+                while (end < value.length && value[end].isDigit()) end += 1
+                token = value.substring(nextIndex, end)
+                nextIndex = end
+            } else {
+                token = value[nextIndex].toString()
+                nextIndex += 1
+            }
+        }
+
+        if (token == null) {
             result.append(ch)
             index += 1
+            continue
         }
+        if (token.isNotEmpty() && token.all { map.containsKey(it) }) {
+            token.forEach { result.append(map.getValue(it)) }
+        } else {
+            result.append(ch).append(token)
+        }
+        index = nextIndex
     }
     return result.toString()
 }
