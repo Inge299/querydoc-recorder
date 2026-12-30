@@ -896,10 +896,17 @@ class RecorderViewModel(
                             reuploadScheduled = true
                         }
                     }
+                    val recordingNow = _state.value.isRecording
+                    val activeRecordingSession = _state.value.activeSessionId
                     statuses.value.forEach { status ->
                         val uploaded = status.totalChunks > 0 && status.uploadedChunks >= status.totalChunks
                         val notStarted = status.conspectStatus.isBlank() || status.conspectStatus == "not_started"
-                        if (uploaded && notStarted && autoConspectRequested.add(status.sessionId)) {
+                        // While recording, totalChunks only reflects chunks uploaded so far.
+                        // Starting a full conspect here would process a partial lecture.
+                        val activelyRecording = recordingNow && (
+                            activeRecordingSession == null || activeRecordingSession == status.sessionId
+                        )
+                        if (uploaded && notStarted && !activelyRecording && autoConspectRequested.add(status.sessionId)) {
                             ConspectScheduler.enqueue(app, status.sessionId, force = true)
                             autoEnqueued = true
                         }
