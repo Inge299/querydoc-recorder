@@ -218,6 +218,8 @@ data class StudyKit(
     val questions: List<StudyQuestion>,
     val checklist: List<String>,
     val cached: Boolean = false,
+    val stale: Boolean = false,
+    val warning: String = "",
 )
 
 data class QuizQuestion(
@@ -2032,7 +2034,15 @@ class ApiClient(context: Context) {
             val checklist = (0 until cArray.length()).mapNotNull { index ->
                 cArray.optString(index).trim().takeIf { it.isNotBlank() }
             }
-            ApiResult.Ok(StudyKit(questions, checklist, json.optBoolean("cached")))
+            ApiResult.Ok(
+                StudyKit(
+                    questions = questions,
+                    checklist = checklist,
+                    cached = json.optBoolean("cached"),
+                    stale = json.optBoolean("stale"),
+                    warning = json.optString("warning"),
+                )
+            )
         }
     }
 

@@ -148,6 +148,14 @@ fun StudyKitScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF64748B),
                                 )
+                                if (kit!!.stale) {
+                                    Text(
+                                        kit!!.warning.ifBlank { "Дневной лимит обновления исчерпан. Показаны вопросы из кэша." },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFB45309),
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
                             }
                         }
                     }
