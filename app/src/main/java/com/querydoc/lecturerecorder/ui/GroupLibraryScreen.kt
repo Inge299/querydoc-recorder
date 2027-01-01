@@ -45,10 +45,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
@@ -133,7 +131,7 @@ fun GroupLibraryScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var actionMessage by remember { mutableStateOf("") }
-    var filterSubjectId by remember { mutableStateOf("") }
+    var libraryFocusSubjectId by remember { mutableStateOf("") }
     var selectedGroupSubjectId by remember { mutableStateOf("") }
     var conspects by remember { mutableStateOf<List<ConspectSummary>>(emptyList()) }
     var showShare by remember { mutableStateOf(false) }
@@ -318,22 +316,10 @@ fun GroupLibraryScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${roleLabel(group.role)} · ${groupMembersLabel(group.memberCount)}",
+                    roleLabel(group.role),
                     style = MaterialTheme.typography.bodySmall,
                     color = GroupMuted,
                 )
-            }
-            if (tab == "library") {
-                IconButton(onClick = {
-                    loadConspects()
-                    shareQuery = ""
-                    shareSelected = emptySet()
-                    shareMismatchConfirmed = false
-                    selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
-                    showShare = true
-                }) {
-                    Icon(Icons.Filled.Add, contentDescription = "Добавить конспект", tint = GroupAccent)
-                }
             }
             if (isOwner) {
                 OutlinedButton(
@@ -374,56 +360,15 @@ fun GroupLibraryScreen(
             }
         }
 
-        if (isOwner) {
-            val hasSubjects = groupSubjects.isNotEmpty()
-            val hasTeacher = groupSubjects.any { it.teachers.isNotEmpty() || it.teacherUserId.isNotBlank() }
-            val hasStudents = group.memberCount > 0
-            val doneCount = listOf(hasSubjects, hasTeacher, hasStudents).count { it }
-            if (doneCount < 3) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = GroupPaper),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Checklist, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
-                            Text(
-                                "Настройте группу",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GroupInk,
-                                modifier = Modifier.padding(start = 6.dp).weight(1f),
-                            )
-                            Text(
-                                "$doneCount из 3",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = GroupMuted,
-                            )
-                        }
-                        if (!hasSubjects) {
-                            SetupStep("Добавьте предметы", false, "Добавить") {
-                                tab = "subjects"
-                                subjectName = ""
-                                subjectAsTeacher = true
-                                subjectError = ""
-                                showCreateSubject = true
-                            }
-                        }
-                        if (!hasTeacher) {
-                            SetupStep("Назначьте преподавателя", false, "Пригласить") {
-                                showInviteChooser = true
-                            }
-                        }
-                        if (!hasStudents) {
-                            SetupStep("Пригласите студентов", false, "Код") {
-                                showQr = true
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        val teacherIds = groupSubjects.flatMap { subject ->
+            val activeIds = subject.teachers.map { it.userId }.filter { it.isNotBlank() }
+            if (activeIds.isNotEmpty()) activeIds else listOf(subject.teacherUserId).filter { it.isNotBlank() }
+        }.distinct()
+        GroupCountsCard(
+            subjects = groupSubjects.size,
+            teachers = teacherIds.size,
+            students = group.memberCount,
+        )
 
         if (actionMessage.isNotBlank()) {
             Text(
@@ -450,16 +395,7 @@ fun GroupLibraryScreen(
             LibraryTab(
                 items = items,
                 groupSubjects = groupSubjects,
-                filterSubjectId = filterSubjectId,
-                onFilter = { filterSubjectId = it },
-                onAdd = {
-                    loadConspects()
-                    shareQuery = ""
-                    shareSelected = emptySet()
-                    shareMismatchConfirmed = false
-                    selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
-                    showShare = true
-                },
+                focusSubjectId = libraryFocusSubjectId,
                 onOpen = { selectedItem = it },
                 onDelete = { pendingDelete = it },
             )
@@ -470,12 +406,19 @@ fun GroupLibraryScreen(
         } else {
             SubjectsTab(
                 subjects = groupSubjects,
+                items = items,
                 isOwner = isOwner,
-                isTeacher = group.role == "teacher",
                 amTeacher = ::amTeacher,
-                assigningSubjectId = assigningSubjectId,
-                onAssignSelf = ::assignSelf,
                 onOpenSubject = { selectedSubject = it },
+                onAddMaterial = { subject ->
+                    selectedSubject = null
+                    selectedGroupSubjectId = subject.id
+                    shareQuery = ""
+                    shareSelected = emptySet()
+                    shareMismatchConfirmed = false
+                    loadConspects()
+                    showShare = true
+                },
                 onAddSubject = {
                     subjectName = ""
                     subjectAsTeacher = true
@@ -560,6 +503,19 @@ fun GroupLibraryScreen(
                                 label = { Text(subject.name) },
                             )
                         }
+                    }
+                }
+                if (isOwner) {
+                    TextButton(
+                        onClick = {
+                            subjectName = ""
+                            subjectAsTeacher = true
+                            subjectError = ""
+                            showCreateSubject = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                    ) {
+                        Text("Создать новый предмет", style = MaterialTheme.typography.labelMedium, color = GroupAccent)
                     }
                 }
 
@@ -896,15 +852,29 @@ fun GroupLibraryScreen(
                             ) { Text("Пригласить преподавателя") }
                         }
                     }
+                    Button(
+                        onClick = {
+                            selectedSubject = null
+                            selectedGroupSubjectId = subject.id
+                            shareQuery = ""
+                            shareSelected = emptySet()
+                            shareMismatchConfirmed = false
+                            loadConspects()
+                            showShare = true
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GroupAccent),
+                    ) { Text("Добавить материал") }
                     OutlinedButton(
                         onClick = {
                             selectedSubject = null
-                            filterSubjectId = subject.id
+                            libraryFocusSubjectId = subject.id
                             tab = "library"
                         },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp),
                         shape = RoundedCornerShape(12.dp),
-                    ) { Text("Открыть библиотеку") }
+                    ) { Text("Показать в библиотеке") }
                     TextButton(
                         onClick = { selectedSubject = null },
                         modifier = Modifier.fillMaxWidth(),
@@ -1383,131 +1353,195 @@ private fun TabPill(
 private fun LibraryTab(
     items: List<GroupLibraryItem>,
     groupSubjects: List<GroupSubjectSummary>,
-    filterSubjectId: String,
-    onFilter: (String) -> Unit,
-    onAdd: () -> Unit,
+    focusSubjectId: String,
     onOpen: (GroupLibraryItem) -> Unit,
     onDelete: (GroupLibraryItem) -> Unit,
 ) {
-    val filtered = items.filter { filterSubjectId.isBlank() || it.groupSubjectId == filterSubjectId }
+    var query by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(groupSubjects.map { it.id }) {
+        if (expanded.isEmpty() && groupSubjects.isNotEmpty()) expanded = setOf(groupSubjects.first().id)
+    }
+    LaunchedEffect(focusSubjectId) {
+        if (focusSubjectId.isNotBlank()) expanded = expanded + focusSubjectId
+    }
+    val normalizedQuery = query.trim().lowercase(Locale.getDefault())
+    val matchingItems = if (normalizedQuery.isBlank()) items else items.filter { item ->
+        item.title.lowercase(Locale.getDefault()).contains(normalizedQuery) ||
+            item.subject.lowercase(Locale.getDefault()).contains(normalizedQuery) ||
+            item.groupSubjectName.lowercase(Locale.getDefault()).contains(normalizedQuery)
+    }
+    val visibleSubjects = if (normalizedQuery.isBlank()) {
+        groupSubjects
+    } else {
+        groupSubjects.filter { subject -> matchingItems.any { it.groupSubjectId == subject.id } }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
         Text(
-            "Общие материалы группы. Личная копия остаётся у автора; владелец может удалить любой материал, преподаватель — свой.",
+            "Все материалы группы. Выберите предмет, чтобы раскрыть его материалы. Личная копия остаётся у автора; владелец может удалить любой материал, преподаватель — свой.",
             style = MaterialTheme.typography.bodySmall,
             color = GroupMuted,
             modifier = Modifier.padding(vertical = 6.dp),
         )
-        if (groupSubjects.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .padding(vertical = 6.dp)
-                    .horizontalScroll(rememberScrollState()),
-            ) {
-                FilterChip(
-                    selected = filterSubjectId.isBlank(),
-                    onClick = { onFilter("") },
-                    label = { Text("Все") },
-                )
-                groupSubjects.forEach { subject ->
-                    FilterChip(
-                        selected = filterSubjectId == subject.id,
-                        onClick = { onFilter(subject.id) },
-                        label = { Text(subject.name) },
-                    )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = { Text("Поиск по материалам и предметам") },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Очистить поиск", tint = GroupMuted)
+                    }
                 }
-            }
-        }
-        if (filtered.isEmpty()) {
+            } else null,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        if (groupSubjects.isEmpty()) {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = GroupPaper),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(Icons.Filled.Description, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(34.dp))
                     Text(
-                        "Пока пусто",
+                        "Пока нет предметов",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = GroupInk,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     Text(
-                        "Добавьте свой конспект в общую библиотеку.",
+                        "Добавьте предмет во вкладке «Предметы» — материалы добавляются внутри предмета.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GroupMuted,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                    Button(
-                        onClick = onAdd,
-                        modifier = Modifier.padding(top = 14.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GroupAccent),
-                    ) {
-                        Text("Добавить конспект")
-                    }
                 }
             }
+        } else if (visibleSubjects.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = GroupPaper),
+            ) {
+                Text(
+                    "Ничего не найдено. Попробуйте изменить запрос.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GroupMuted,
+                    modifier = Modifier.padding(18.dp),
+                )
+            }
         } else {
-            filtered.forEach { item ->
+            visibleSubjects.forEach { subject ->
+                val subjectItems = matchingItems.filter { it.groupSubjectId == subject.id }
+                val isOpen = normalizedQuery.isNotBlank() || expanded.contains(subject.id)
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .clickable { onOpen(item) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = GroupPaper),
                 ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                    Column {
+                        Row(
                             modifier = Modifier
-                                .size(32.dp)
-                                .background(Color(0xFFEEF2FF), RoundedCornerShape(9.dp)),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (normalizedQuery.isBlank()) {
+                                        expanded = if (isOpen) expanded - subject.id else expanded + subject.id
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(
-                                item.title.ifBlank { "Конспект" },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GroupInk,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                item.groupSubjectName.ifBlank { item.subject.ifBlank { "Без предмета" } },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = GroupMuted,
-                            )
-                            if (item.timeline.isNotEmpty()) {
+                            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
-                                    "Таймкоды: ${item.timeline.size}",
+                                    subject.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GroupInk,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "Материалов: ${subjectItems.size}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = GroupAccent,
+                                    color = GroupMuted,
                                 )
                             }
+                            Icon(
+                                if (isOpen) Icons.Filled.ArrowDropDown else Icons.Filled.ChevronRight,
+                                contentDescription = if (isOpen) "Свернуть предмет" else "Раскрыть предмет",
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        if (item.canDelete) {
-                            IconButton(onClick = { onDelete(item) }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Удалить из группы",
-                                    tint = Color(0xFFB91C1C),
+                        if (isOpen) {
+                            if (subjectItems.isEmpty()) {
+                                Text(
+                                    "Материалов пока нет. Добавьте материал в этом предмете.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = GroupMuted,
+                                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
                                 )
+                            } else {
+                                Column(modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 8.dp)) {
+                                    subjectItems.forEach { item ->
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 6.dp)
+                                                .clickable { onOpen(item) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                                        ) {
+                                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .background(Color(0xFFEEF2FF), RoundedCornerShape(8.dp)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Filled.Description, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(17.dp))
+                                                }
+                                                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                                    Text(
+                                                        item.title.ifBlank { "Конспект" },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = GroupInk,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (item.timeline.isNotEmpty()) {
+                                                        Text(
+                                                            "Таймкоды: ${item.timeline.size}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = GroupAccent,
+                                                        )
+                                                    }
+                                                }
+                                                if (item.canDelete) {
+                                                    IconButton(onClick = { onDelete(item) }) {
+                                                        Icon(
+                                                            Icons.Filled.Delete,
+                                                            contentDescription = "Удалить из группы",
+                                                            tint = Color(0xFFB91C1C),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1519,14 +1553,57 @@ private fun LibraryTab(
 }
 
 @Composable
+private fun GroupCountsCard(
+    subjects: Int,
+    teachers: Int,
+    students: Int,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = GroupPaper),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GroupCountCell("Предметов", subjects, Modifier.weight(1f))
+            GroupCountCell("Преподавателей", teachers, Modifier.weight(1f))
+            GroupCountCell("Студентов", students, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun GroupCountCell(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            value.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = GroupInk,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = GroupMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun SubjectsTab(
     subjects: List<GroupSubjectSummary>,
+    items: List<GroupLibraryItem>,
     isOwner: Boolean,
-    isTeacher: Boolean,
     amTeacher: (GroupSubjectSummary) -> Boolean,
-    assigningSubjectId: String,
-    onAssignSelf: (GroupSubjectSummary) -> Unit,
     onOpenSubject: (GroupSubjectSummary) -> Unit,
+    onAddMaterial: (GroupSubjectSummary) -> Unit,
     onAddSubject: () -> Unit,
 ) {
     Column(
@@ -1618,19 +1695,19 @@ private fun SubjectsTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Text(
+                                "Материалов: ${items.count { it.groupSubjectId == subject.id }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GroupMuted,
+                            )
                         }
-                        if (isOwner && !mine) {
-                            TextButton(
-                                enabled = assigningSubjectId.isBlank(),
-                                onClick = { onAssignSelf(subject) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    if (assigningSubjectId == subject.id) "…" else "Назначить",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GroupAccent,
-                                )
-                            }
+                        IconButton(onClick = { onAddMaterial(subject) }) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = "Добавить материал",
+                                tint = GroupAccent,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         Icon(Icons.Filled.ChevronRight, contentDescription = "Открыть предмет", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
                     }
@@ -1645,13 +1722,6 @@ private fun roleLabel(role: String): String = when (role) {
     "owner" -> "Владелец"
     "teacher" -> "Преподаватель"
     else -> "Участник"
-}
-
-private fun groupMembersLabel(count: Int): String = when {
-    count <= 0 -> "пока никого"
-    count == 1 -> "1 участник"
-    count in 2..4 -> "$count участника"
-    else -> "$count участников"
 }
 
 
@@ -1670,43 +1740,6 @@ private fun readContactValue(context: Context, uri: Uri): String? {
         }
     }
     return null
-}
-
-
-@Composable
-private fun SetupStep(
-    title: String,
-    done: Boolean,
-    action: String,
-    onAction: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .background(if (done) Color(0xFFD1FAE5) else Color(0xFFF1F5F9), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) {
-                Icon(Icons.Filled.Check, contentDescription = null, tint = Color(0xFF047857), modifier = Modifier.size(12.dp))
-            }
-        }
-        Text(
-            title,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (done) GroupMuted else GroupInk,
-            modifier = Modifier.weight(1f).padding(start = 8.dp),
-        )
-        TextButton(
-            onClick = onAction,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-            Text(action, style = MaterialTheme.typography.labelSmall, color = GroupAccent)
-        }
-    }
 }
 
 
