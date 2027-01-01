@@ -56,6 +56,7 @@ fun SubjectQuizScreen(
     subject: SubjectSummary,
     groupId: String = "",
     groupSubjectId: String = "",
+    groupLibraryItemId: String = "",
     onBack: () -> Unit,
     onFinished: () -> Unit,
 ) {
@@ -77,7 +78,12 @@ fun SubjectQuizScreen(
     LaunchedEffect(subject.id, retry) {
         loading = true
         error = ""
-        when (val result = api.subjectQuiz(subject.id, regenerate, focusTopics)) {
+        val result = if (groupLibraryItemId.isNotBlank()) {
+            api.groupLibraryQuiz(groupId, groupLibraryItemId, regenerate, focusTopics)
+        } else {
+            api.subjectQuiz(subject.id, regenerate, focusTopics)
+        }
+        when (result) {
             is ApiResult.Ok -> {
                 regenerate = false
                 quiz = result.value
@@ -128,7 +134,12 @@ fun SubjectQuizScreen(
                     Text("Проверка завершена", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF0F172A))
                     Text("Правильно: $correctCount из $total", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFF4338CA))
                     Text("Точность: $accuracy%", style = MaterialTheme.typography.bodyLarge, color = androidx.compose.ui.graphics.Color(0xFF334155))
-                    Text("Результат сохранён в прогрессе предмета.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF64748B))
+                    Text(
+                        if (groupLibraryItemId.isNotBlank()) "Результат сохранён в прогрессе группы."
+                        else "Результат сохранён в прогрессе предмета.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.ui.graphics.Color(0xFF64748B),
+                    )
                     val stats = SubjectQuizStore.stats(context, subject.id)
                     if (stats.weakTopics.isNotEmpty()) {
                         Text("Слабые темы: ${stats.weakTopics.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFFB45309))
@@ -217,7 +228,14 @@ fun SubjectQuizScreen(
                                 if (correct) correctCount += 1
                                 SubjectQuizStore.record(context, subject.id, question.id + ":" + question.question.take(40), correct, total, question.conspectTitle)
                                 scope.launch {
-                                    api.recordQuizAttempt(subject.id, question.id, selected, groupId, groupSubjectId)
+                                    api.recordQuizAttempt(
+                                        subject.id,
+                                        question.id,
+                                        selected,
+                                        groupId,
+                                        groupSubjectId,
+                                        groupLibraryItemId,
+                                    )
                                 }
                                 submitted = true
                             } else if (index + 1 >= total) {

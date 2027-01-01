@@ -321,6 +321,36 @@ data class GroupProgress(
     val members: List<GroupMemberProgress>,
 )
 
+data class GroupPersonalProgressSubject(
+    val groupSubjectId: String,
+    val name: String,
+    val attempts: Int,
+    val correct: Int,
+    val accuracy: Int,
+    val exactAttempts: Int,
+    val legacyAttempts: Int,
+)
+
+data class GroupPersonalProgressRecent(
+    val subjectName: String,
+    val conspectTitle: String,
+    val correct: Boolean,
+    val exact: Boolean,
+    val createdAt: String?,
+)
+
+data class GroupPersonalProgress(
+    val role: String,
+    val isMember: Boolean,
+    val subjects: List<GroupPersonalProgressSubject>,
+    val attempts: Int,
+    val correct: Int,
+    val accuracy: Int,
+    val exactAttempts: Int,
+    val legacyAttempts: Int,
+    val recent: List<GroupPersonalProgressRecent>,
+)
+
 data class GroupLibraryItem(
     val id: String,
     val title: String,
@@ -1297,6 +1327,62 @@ class ApiClient(context: Context) {
         }
     }
 
+    suspend fun groupLibraryQuiz(
+        groupId: String,
+        itemId: String,
+        refresh: Boolean = false,
+        focusTopics: List<String> = emptyList(),
+    ): ApiResult<SubjectQuiz> = withContext(Dispatchers.IO) {
+        if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val payload = JSONObject()
+            .put("refresh", refresh)
+            .put("focusTopics", JSONArray(focusTopics))
+        val request = Request.Builder()
+            .url("$baseUrl/api/v1/mobile/groups/$groupId/library/$itemId/quiz")
+            .post(payload.toString().toRequestBody(JSON))
+            .build()
+        val response = execute(request) ?: return@withContext networkFailure()
+        response.use { response ->
+            val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+            if (!response.isSuccessful || json == null) {
+                return@use ApiResult.Failure(
+                    response.code,
+                    json?.optString("code").orEmpty(),
+                    json?.optString("error").orEmpty().ifBlank { "Не удалось подготовить проверку" },
+                    response.code >= 500,
+                )
+            }
+            val array = json.optJSONArray("questions") ?: JSONArray()
+            val questions = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val optionArray = item.optJSONArray("options") ?: JSONArray()
+                val options = (0 until optionArray.length()).map { optionArray.optString(it) }.filter { it.isNotBlank() }
+                val question = item.optString("question").trim()
+                val correctIndex = item.optInt("correctIndex", -1)
+                if (question.isBlank() || options.size != 4 || correctIndex !in 0..3) return@mapNotNull null
+                QuizQuestion(
+                    id = item.optString("id", "q$index"),
+                    question = question,
+                    options = options,
+                    correctIndex = correctIndex,
+                    explanation = item.optString("explanation"),
+                    sourceQuote = item.optString("sourceQuote"),
+                    conspectTitle = item.optString("conspectTitle"),
+                )
+            }
+            if (questions.isEmpty()) {
+                return@use ApiResult.Failure(response.code, "empty_quiz", "Не удалось подготовить вопросы", false)
+            }
+            ApiResult.Ok(
+                SubjectQuiz(
+                    subjectName = json.optString("subjectName"),
+                    questions = questions,
+                    cached = json.optBoolean("cached"),
+                ),
+            )
+        }
+    }
+
     suspend fun subjectQuiz(
         subjectId: String,
         refresh: Boolean = false,
@@ -1348,6 +1434,62 @@ class ApiClient(context: Context) {
                     subjectName = json.optString("subjectName"),
                     questions = questions,
                     cached = json.optBoolean("cached"),
+                ),
+            )
+        }
+    }
+
+    suspend fun groupPersonalProgress(groupId: String): ApiResult<GroupPersonalProgress> = withContext(Dispatchers.IO) {
+        if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val request = Request.Builder().url("$baseUrl/api/v1/mobile/groups/$groupId/progress").get().build()
+        val response = execute(request) ?: return@withContext networkFailure()
+        response.use { response ->
+            val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+            if (!response.isSuccessful || json == null) {
+                return@use ApiResult.Failure(
+                    response.code,
+                    json?.optString("code").orEmpty(),
+                    json?.optString("error").orEmpty().ifBlank { "Не удалось загрузить прогресс" },
+                    response.code >= 500,
+                )
+            }
+            val group = json.optJSONObject("group")
+            val totals = json.optJSONObject("totals")
+            val subjectArray = json.optJSONArray("subjects") ?: JSONArray()
+            val subjects = (0 until subjectArray.length()).mapNotNull { index ->
+                val item = subjectArray.optJSONObject(index) ?: return@mapNotNull null
+                GroupPersonalProgressSubject(
+                    groupSubjectId = item.optString("groupSubjectId"),
+                    name = item.optString("name"),
+                    attempts = item.optInt("attempts"),
+                    correct = item.optInt("correct"),
+                    accuracy = item.optInt("accuracy"),
+                    exactAttempts = item.optInt("exactAttempts"),
+                    legacyAttempts = item.optInt("legacyAttempts"),
+                )
+            }
+            val recentArray = json.optJSONArray("recent") ?: JSONArray()
+            val recent = (0 until recentArray.length()).mapNotNull { index ->
+                val item = recentArray.optJSONObject(index) ?: return@mapNotNull null
+                GroupPersonalProgressRecent(
+                    subjectName = item.optString("subjectName"),
+                    conspectTitle = item.optString("conspectTitle"),
+                    correct = item.optBoolean("correct"),
+                    exact = item.optBoolean("exact"),
+                    createdAt = item.optString("createdAt").takeIf { it.isNotBlank() },
+                )
+            }
+            ApiResult.Ok(
+                GroupPersonalProgress(
+                    role = group?.optString("role").orEmpty(),
+                    isMember = group?.optBoolean("isMember", false) ?: false,
+                    subjects = subjects,
+                    attempts = totals?.optInt("attempts") ?: 0,
+                    correct = totals?.optInt("correct") ?: 0,
+                    accuracy = totals?.optInt("accuracy") ?: 0,
+                    exactAttempts = totals?.optInt("exactAttempts") ?: 0,
+                    legacyAttempts = totals?.optInt("legacyAttempts") ?: 0,
+                    recent = recent,
                 ),
             )
         }
@@ -1807,6 +1949,7 @@ class ApiClient(context: Context) {
         selectedIndex: Int,
         groupId: String = "",
         groupSubjectId: String = "",
+        groupLibraryItemId: String = "",
     ): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
         val payload = JSONObject()
@@ -1815,6 +1958,9 @@ class ApiClient(context: Context) {
             .put("selectedIndex", selectedIndex)
         if (groupId.isNotBlank() && groupSubjectId.isNotBlank()) {
             payload.put("groupId", groupId).put("groupSubjectId", groupSubjectId)
+            if (groupLibraryItemId.isNotBlank()) {
+                payload.put("groupLibraryItemId", groupLibraryItemId)
+            }
         }
         val request = Request.Builder()
             .url("$baseUrl/api/v1/mobile/subjects/quiz/attempt")
