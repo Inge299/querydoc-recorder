@@ -1750,6 +1750,36 @@ class ApiClient(context: Context) {
         }
     }
 
+    suspend fun reportGroupLibraryItem(
+        groupId: String,
+        itemId: String,
+        reason: String,
+        details: String = "",
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val request = Request.Builder()
+            .url("$baseUrl/api/v1/mobile/groups/$groupId/library/$itemId/report")
+            .post(
+                JSONObject()
+                    .put("reason", reason)
+                    .put("details", details.trim())
+                    .toString()
+                    .toRequestBody(JSON),
+            )
+            .build()
+        val response = execute(request) ?: return@withContext networkFailure()
+        response.use { response ->
+            val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+            if (response.isSuccessful) ApiResult.Ok(Unit)
+            else ApiResult.Failure(
+                response.code,
+                json?.optString("code").orEmpty(),
+                json?.optString("error").orEmpty().ifBlank { "Не удалось отправить жалобу" },
+                response.code >= 500,
+            )
+        }
+    }
+
     suspend fun deleteGroupLibraryItem(groupId: String, itemId: String): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
         val request = Request.Builder()

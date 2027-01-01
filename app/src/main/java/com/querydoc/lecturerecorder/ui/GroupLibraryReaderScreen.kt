@@ -1,7 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.querydoc.lecturerecorder.ui
 
+import android.content.Intent
 import android.media.MediaPlayer
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,11 +21,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,18 +38,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.querydoc.lecturerecorder.data.remote.ApiClient
 import com.querydoc.lecturerecorder.data.remote.ApiResult
 import com.querydoc.lecturerecorder.data.remote.AudioSessionSource
 import com.querydoc.lecturerecorder.data.remote.GroupLibraryItem
+import com.querydoc.lecturerecorder.config.AppLinks
 import com.querydoc.lecturerecorder.data.remote.SubjectSummary
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun GroupLibraryReaderScreen(
@@ -60,6 +70,14 @@ fun GroupLibraryReaderScreen(
     var playing by remember(item.id) { mutableStateOf(false) }
     var quizSubject by remember(item.id) { mutableStateOf<SubjectSummary?>(null) }
     var quizError by remember(item.id) { mutableStateOf("") }
+    var reportOpen by remember(item.id) { mutableStateOf(false) }
+    var reportReason by remember(item.id) { mutableStateOf("prohibited") }
+    var reportDetails by remember(item.id) { mutableStateOf("") }
+    var reportBusy by remember(item.id) { mutableStateOf(false) }
+    var reportError by remember(item.id) { mutableStateOf("") }
+    var reportSent by remember(item.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(item.id, item.sourceSessionId) {
         loadingAudio = true
@@ -147,6 +165,15 @@ fun GroupLibraryReaderScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Конспект группы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A))
                 Text(item.groupSubjectName.ifBlank { item.subject.ifBlank { "Без предмета" } }, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+            }
+            IconButton(onClick = {
+                reportReason = "prohibited"
+                reportDetails = ""
+                reportError = ""
+                reportSent = false
+                reportOpen = true
+            }) {
+                Icon(Icons.Filled.ReportProblem, contentDescription = "Пожаловаться", tint = Color(0xFF64748B))
             }
         }
         Column(
@@ -238,6 +265,100 @@ fun GroupLibraryReaderScreen(
             Text("Конспект", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A), modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
             ConspectMarkdown(item.markdownSnapshot.ifBlank { "Конспект пуст." })
         }
+    }
+
+    if (reportOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!reportBusy) reportOpen = false },
+            title = { Text("Пожаловаться на материал?") },
+            text = {
+                Column {
+                    if (reportSent) {
+                        Text(
+                            "Жалоба отправлена. Мы проверим материал и при необходимости удалим его.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF0F172A),
+                        )
+                    } else {
+                        Text(
+                            "«${item.title.ifBlank { "Конспект" }}». Жалоба уйдёт администратору.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF64748B),
+                        )
+                        val reasons = listOf(
+                            "prohibited" to "Запрещённый контент",
+                            "offensive" to "Оскорбления, травля",
+                            "spam" to "Спам или реклама",
+                            "copyright" to "Нарушение авторских прав",
+                            "other" to "Другое",
+                        )
+                        reasons.forEach { (value, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = reportReason == value,
+                                    onClick = { reportReason = value },
+                                    enabled = !reportBusy,
+                                )
+                                Text(label, style = MaterialTheme.typography.bodySmall, color = Color(0xFF0F172A))
+                            }
+                        }
+                        OutlinedTextField(
+                            value = reportDetails,
+                            onValueChange = { reportDetails = it.take(500) },
+                            label = { Text("Комментарий (необязательно)") },
+                            enabled = !reportBusy,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                        if (reportError.isNotBlank()) {
+                            Text(
+                                reportError,
+                                color = Color(0xFFB91C1C),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        TextButton(
+                            onClick = { openExternalUrl(context, AppLinks.RULES) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) {
+                            Text("Правила групп", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4338CA))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (reportSent) {
+                    TextButton(onClick = { reportOpen = false }) { Text("Закрыть") }
+                } else {
+                    TextButton(
+                        enabled = !reportBusy,
+                        onClick = {
+                            reportBusy = true
+                            reportError = ""
+                            scope.launch {
+                                when (val result = api.reportGroupLibraryItem(groupId, item.id, reportReason, reportDetails)) {
+                                    is ApiResult.Ok -> reportSent = true
+                                    is ApiResult.Failure -> reportError = result.message
+                                }
+                                reportBusy = false
+                            }
+                        },
+                    ) { Text(if (reportBusy) "Отправляем…" else "Отправить жалобу") }
+                }
+            },
+            dismissButton = {
+                if (!reportSent) {
+                    TextButton(enabled = !reportBusy, onClick = { reportOpen = false }) { Text("Отмена") }
+                }
+            },
+        )
+    }
+}
+
+private fun openExternalUrl(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }
 
