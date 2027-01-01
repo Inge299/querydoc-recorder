@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,14 +29,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.querydoc.lecturerecorder.data.remote.ApiClient
 import com.querydoc.lecturerecorder.data.remote.ApiResult
@@ -68,6 +77,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupLibraryReaderScreen(
     api: ApiClient,
@@ -82,7 +92,9 @@ fun GroupLibraryReaderScreen(
     var player by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(item.id) { mutableStateOf(false) }
     var paused by remember(item.id) { mutableStateOf(false) }
-    var timelineExpanded by remember(item.id) { mutableStateOf(false) }
+    var showTimeline by remember(item.id) { mutableStateOf(false) }
+    var timelineQuery by remember(item.id) { mutableStateOf("") }
+    var timelineExpandedBuckets by remember(item.id) { mutableStateOf<Set<Long>>(emptySet()) }
     var positionMs by remember(item.id) { mutableStateOf(0L) }
     var durationMs by remember(item.id) { mutableStateOf(0L) }
     var playbackOffsetMs by remember(item.id) { mutableStateOf(0L) }
@@ -206,6 +218,15 @@ fun GroupLibraryReaderScreen(
         playFrom(target, autoplay = wasPlaying)
     }
 
+    val timelineDuration = durationMs.coerceAtLeast(item.timeline.maxOfOrNull { it.endMs } ?: 0L)
+    val timelineBucket = if (timelineDuration > 0L) (positionMs.coerceIn(0L, timelineDuration) / 600_000L) else 0L
+    LaunchedEffect(showTimeline) {
+        if (showTimeline) {
+            timelineQuery = ""
+            timelineExpandedBuckets = setOf(timelineBucket)
+        }
+    }
+
     val activeQuiz = quizSubject
     if (activeQuiz != null) {
         SubjectQuizScreen(
@@ -327,7 +348,9 @@ fun GroupLibraryReaderScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { timelineExpanded = !timelineExpanded }
+                        .clickable {
+                            showTimeline = true
+                        }
                         .padding(top = 18.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -340,27 +363,10 @@ fun GroupLibraryReaderScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
-                        if (timelineExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (timelineExpanded) "Свернуть таймкоды" else "Развернуть таймкоды",
+                        Icons.Filled.ExpandMore,
+                        contentDescription = "Открыть таймкоды",
                         tint = Color(0xFF64748B),
                     )
-                }
-                if (timelineExpanded) {
-                    item.timeline.forEach { entry ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { playFrom(entry.startMs) }
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            TextButton(onClick = { playFrom(entry.startMs) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                                Text(formatTimeline(entry.startMs), style = MaterialTheme.typography.labelMedium, color = Color(0xFF4338CA))
-                            }
-                            Text(entry.text, style = MaterialTheme.typography.bodySmall, color = Color(0xFF334155), modifier = Modifier.weight(1f))
-                        }
-                    }
                 }
             }
 
@@ -379,6 +385,173 @@ fun GroupLibraryReaderScreen(
                 onSeek = ::seekToFraction,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+        }
+    }
+
+
+    if (showTimeline) {
+        val normalizedQuery = timelineQuery.trim().lowercase(Locale.getDefault())
+        val filteredTimeline = item.timeline.filter { entry ->
+            normalizedQuery.isBlank() ||
+                entry.text.lowercase(Locale.getDefault()).contains(normalizedQuery) ||
+                formatTimeline(entry.startMs).contains(normalizedQuery)
+        }
+        val allGroupedTimeline = item.timeline.groupBy { it.startMs / 600_000L }.toSortedMap()
+        val groupedTimeline = filteredTimeline.groupBy { it.startMs / 600_000L }.toSortedMap()
+        val timelineListState = rememberLazyListState()
+        val expandedForSearch: (Long) -> Boolean = { bucket ->
+            normalizedQuery.isNotBlank() || bucket in timelineExpandedBuckets
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showTimeline = false },
+            containerColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Таймкоды",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A),
+                        )
+                        Text(
+                            "${formatTimeline(positionMs.coerceAtMost(timelineDuration))} / ${formatTimeline(timelineDuration)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF64748B),
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            timelineQuery = ""
+                            timelineExpandedBuckets = setOf(timelineBucket)
+                            if (allGroupedTimeline.containsKey(timelineBucket)) {
+                                val targetIndex = allGroupedTimeline.keys.takeWhile { it != timelineBucket }.size
+                                scope.launch {
+                                    delay(80)
+                                    timelineListState.animateScrollToItem(targetIndex)
+                                }
+                            }
+                        },
+                    ) {
+                        Text("К текущему", color = Color(0xFF4338CA))
+                    }
+                }
+                OutlinedTextField(
+                    value = timelineQuery,
+                    onValueChange = { timelineQuery = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("Поиск по таймкодам") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF64748B))
+                    },
+                    trailingIcon = if (timelineQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { timelineQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Очистить поиск", tint = Color(0xFF64748B))
+                            }
+                        }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+                if (groupedTimeline.isEmpty()) {
+                    Text(
+                        if (normalizedQuery.isBlank()) "Таймкодов пока нет." else "Ничего не найдено.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF64748B),
+                        modifier = Modifier.padding(vertical = 18.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        state = timelineListState,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+                    ) {
+                        groupedTimeline.forEach { (bucket, entries) ->
+                            val isOpen = expandedForSearch(bucket)
+                            item(key = "bucket_$bucket") {
+                                val startMs = bucket * 600_000L
+                                val endMs = minOf(startMs + 600_000L, timelineDuration.coerceAtLeast(startMs + 1L)) - 1L
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = normalizedQuery.isBlank()) {
+                                            timelineExpandedBuckets = if (isOpen) {
+                                                timelineExpandedBuckets - bucket
+                                            } else {
+                                                timelineExpandedBuckets + bucket
+                                            }
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "${formatTimeline(startMs)}–${formatTimeline(endMs.coerceAtLeast(startMs))}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF0F172A),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        "${entries.size} ${timelineWord(entries.size)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF64748B),
+                                    )
+                                    Icon(
+                                        if (isOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = if (isOpen) "Свернуть" else "Развернуть",
+                                        tint = Color(0xFF64748B),
+                                    )
+                                }
+                            }
+                            if (isOpen) {
+                                items(entries) { entry ->
+                                    val isCurrent = positionMs >= entry.startMs && positionMs < entry.endMs
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isCurrent) Color(0xFFEEF2FF) else Color.Transparent,
+                                                RoundedCornerShape(10.dp),
+                                            )
+                                            .clickable {
+                                                playFrom(entry.startMs)
+                                                showTimeline = false
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Text(
+                                            formatTimeline(entry.startMs),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFF4338CA),
+                                        )
+                                        Text(
+                                            entry.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF334155),
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -565,6 +738,12 @@ private fun GroupAudioMiniPlayer(
             )
         }
     }
+}
+
+private fun timelineWord(count: Int): String = when {
+    count % 10 == 1 && count % 100 != 11 -> "фрагмент"
+    count % 10 in 2..4 && count % 100 !in 12..14 -> "фрагмента"
+    else -> "фрагментов"
 }
 
 private fun groupUploaderLabel(item: GroupLibraryItem): String =
