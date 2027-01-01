@@ -139,6 +139,7 @@ fun GroupLibraryScreen(
     var showShare by remember { mutableStateOf(false) }
     var shareQuery by remember { mutableStateOf("") }
     var shareSelected by remember { mutableStateOf(setOf<String>()) }
+    var shareMismatchConfirmed by remember { mutableStateOf(false) }
     var shareBusy by remember { mutableStateOf(false) }
     var selectedItem by remember { mutableStateOf<GroupLibraryItem?>(null) }
     var pendingDelete by remember { mutableStateOf<GroupLibraryItem?>(null) }
@@ -327,6 +328,7 @@ fun GroupLibraryScreen(
                     loadConspects()
                     shareQuery = ""
                     shareSelected = emptySet()
+                    shareMismatchConfirmed = false
                     selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
                     showShare = true
                 }) {
@@ -454,6 +456,7 @@ fun GroupLibraryScreen(
                     loadConspects()
                     shareQuery = ""
                     shareSelected = emptySet()
+                    shareMismatchConfirmed = false
                     selectedGroupSubjectId = groupSubjects.firstOrNull()?.id ?: ""
                     showShare = true
                 },
@@ -495,6 +498,14 @@ fun GroupLibraryScreen(
         }
         val grouped = visible.groupBy { shareMonthLabel(it.completedAt) }
         val selectedToShare = visible.filter { it.sessionId in shareSelected && it.sessionId !in publishedIds }
+        val targetSubject = groupSubjects.firstOrNull { it.id == selectedGroupSubjectId }
+        val mismatchedSubjects = if (targetSubject == null) emptyList() else {
+            selectedToShare
+                .filter { !subjectNamesMatch(it.subject, targetSubject.name) }
+                .map { it.subject.ifBlank { "Без предмета" } }
+                .distinct()
+        }
+        val needsSubjectConfirmation = mismatchedSubjects.isNotEmpty()
 
         ModalBottomSheet(
             onDismissRequest = { if (!shareBusy) showShare = false },
@@ -542,9 +553,43 @@ fun GroupLibraryScreen(
                         groupSubjects.forEach { subject ->
                             FilterChip(
                                 selected = selectedGroupSubjectId == subject.id,
-                                onClick = { selectedGroupSubjectId = subject.id },
+                                onClick = {
+                                    selectedGroupSubjectId = subject.id
+                                    shareMismatchConfirmed = false
+                                },
                                 label = { Text(subject.name) },
                             )
+                        }
+                    }
+                }
+
+                if (needsSubjectConfirmation) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = shareMismatchConfirmed,
+                                onCheckedChange = { shareMismatchConfirmed = it },
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                                Text(
+                                    "Названия не совпадают",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF92400E),
+                                )
+                                Text(
+                                    "Материал: ${mismatchedSubjects.joinToString(", ")}. Раздел: ${targetSubject?.name.orEmpty()}. Подтвердите, что это один и тот же курс.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF92400E),
+                                )
+                            }
                         }
                     }
                 }
@@ -602,6 +647,7 @@ fun GroupLibraryScreen(
                                             } else {
                                                 shareSelected + conspect.sessionId
                                             }
+                                            shareMismatchConfirmed = false
                                         }
                                         .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -615,6 +661,7 @@ fun GroupLibraryScreen(
                                             } else {
                                                 shareSelected + conspect.sessionId
                                             }
+                                            shareMismatchConfirmed = false
                                         },
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -658,7 +705,12 @@ fun GroupLibraryScreen(
                             var added = 0
                             var failure = ""
                             target.forEach { conspect ->
-                                when (val result = api.shareConspectToGroup(group.id, conspect.sessionId, selectedGroupSubjectId)) {
+                                when (val result = api.shareConspectToGroup(
+                                    group.id,
+                                    conspect.sessionId,
+                                    selectedGroupSubjectId,
+                                    confirmSubjectMismatch = needsSubjectConfirmation,
+                                )) {
                                     is ApiResult.Ok -> added += 1
                                     is ApiResult.Failure -> if (failure.isBlank()) failure = result.message
                                 }
@@ -677,7 +729,8 @@ fun GroupLibraryScreen(
                             if (failure.isNotBlank()) error = failure
                         }
                     },
-                    enabled = !shareBusy && selectedCount > 0 && selectedGroupSubjectId.isNotBlank(),
+                    enabled = !shareBusy && selectedCount > 0 && selectedGroupSubjectId.isNotBlank() &&
+                        (!needsSubjectConfirmation || shareMismatchConfirmed),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
@@ -694,6 +747,7 @@ fun GroupLibraryScreen(
                         Text(
                             when {
                                 selectedGroupSubjectId.isBlank() -> "Выберите предмет"
+                                needsSubjectConfirmation && !shareMismatchConfirmed -> "Подтвердите предмет"
                                 selectedCount > 0 -> "Добавить ($selectedCount)"
                                 else -> "Выберите конспекты"
                             },
