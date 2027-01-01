@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 private const val LEGAL_SITE = "https://querydoc.ru"
 // Mirrors LEGAL.updatedAt in apps/web/lib/legal.ts. Update together with legal texts.
-private const val LEGAL_VERSION = "10.12.2026"
+private const val LEGAL_VERSION = "02.01.2027"
 
 private fun openLegalLink(context: android.content.Context, path: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$LEGAL_SITE$path"))) }
