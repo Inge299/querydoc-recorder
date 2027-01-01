@@ -1727,11 +1727,20 @@ class ApiClient(context: Context) {
         }
     }
 
-    suspend fun shareConspectToGroup(groupId: String, conspectId: String, groupSubjectId: String = ""): ApiResult<Unit> = withContext(Dispatchers.IO) {
+    suspend fun shareConspectToGroup(
+        groupId: String,
+        conspectId: String,
+        groupSubjectId: String = "",
+        confirmSubjectMismatch: Boolean = false,
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!ensureSession()) return@withContext ApiResult.Failure(401, "auth_required", "Войдите снова", false)
+        val payload = JSONObject()
+            .put("conspectId", conspectId)
+            .put("groupSubjectId", groupSubjectId)
+        if (confirmSubjectMismatch) payload.put("confirmSubjectMismatch", true)
         val request = Request.Builder()
             .url("$baseUrl/api/v1/mobile/groups/$groupId/library")
-            .post(JSONObject().put("conspectId", conspectId).put("groupSubjectId", groupSubjectId).toString().toRequestBody(JSON))
+            .post(payload.toString().toRequestBody(JSON))
             .build()
         val response = execute(request) ?: return@withContext networkFailure()
         response.use { response ->
