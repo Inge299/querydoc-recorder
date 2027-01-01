@@ -530,6 +530,11 @@ class MainActivity : ComponentActivity() {
                         onPlay = { viewModel.playRecordingById(it, null) },
                         onPause = viewModel::pausePlaybackForItem,
                         onStop = viewModel::stopPlaybackForItem,
+                        onSeek = { fraction ->
+                            recorderState.currentPlaybackItemId?.let { id ->
+                                viewModel.seekPlaybackPosition(id, fraction)
+                            }
+                        },
                         modifier = if (!showBottomNav) Modifier.navigationBarsPadding() else Modifier,
                     )
                 }

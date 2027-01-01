@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,17 +35,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +82,7 @@ fun GroupLibraryReaderScreen(
     var player by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(item.id) { mutableStateOf(false) }
     var paused by remember(item.id) { mutableStateOf(false) }
+    var timelineExpanded by remember(item.id) { mutableStateOf(false) }
     var positionMs by remember(item.id) { mutableStateOf(0L) }
     var durationMs by remember(item.id) { mutableStateOf(0L) }
     var playbackOffsetMs by remember(item.id) { mutableStateOf(0L) }
@@ -119,7 +124,7 @@ fun GroupLibraryReaderScreen(
     }
     BackHandler { onBack() }
 
-    fun playFrom(globalMs: Long) {
+    fun playFrom(globalMs: Long, autoplay: Boolean = true) {
         val source = audio ?: return
         var offset = 0L
         val chunk = source.chunks.firstOrNull { candidate ->
@@ -143,9 +148,14 @@ fun GroupLibraryReaderScreen(
             next.setDataSource(chunk.url)
             next.setOnPreparedListener {
                 it.seekTo(localMs)
-                it.start()
-                playing = true
-                paused = false
+                if (autoplay) {
+                    it.start()
+                    playing = true
+                    paused = false
+                } else {
+                    playing = false
+                    paused = true
+                }
             }
             next.setOnCompletionListener {
                 playing = false
@@ -187,6 +197,13 @@ fun GroupLibraryReaderScreen(
         positionMs = 0L
         durationMs = 0L
         playbackOffsetMs = 0L
+    }
+
+    fun seekToFraction(fraction: Float) {
+        if (durationMs <= 0L || player == null) return
+        val wasPlaying = playing
+        val target = (durationMs * fraction.coerceIn(0f, 1f)).toLong()
+        playFrom(target, autoplay = wasPlaying)
     }
 
     val activeQuiz = quizSubject
@@ -307,20 +324,42 @@ fun GroupLibraryReaderScreen(
             }
 
             if (item.timeline.isNotEmpty()) {
-                Text("Таймкоды", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A), modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
-                item.timeline.forEach { entry ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { playFrom(entry.startMs) }
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        TextButton(onClick = { playFrom(entry.startMs) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                            Text(formatTimeline(entry.startMs), style = MaterialTheme.typography.labelMedium, color = Color(0xFF4338CA))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { timelineExpanded = !timelineExpanded }
+                        .padding(top = 18.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Таймкоды (${item.timeline.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        if (timelineExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (timelineExpanded) "Свернуть таймкоды" else "Развернуть таймкоды",
+                        tint = Color(0xFF64748B),
+                    )
+                }
+                if (timelineExpanded) {
+                    item.timeline.forEach { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { playFrom(entry.startMs) }
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            TextButton(onClick = { playFrom(entry.startMs) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                                Text(formatTimeline(entry.startMs), style = MaterialTheme.typography.labelMedium, color = Color(0xFF4338CA))
+                            }
+                            Text(entry.text, style = MaterialTheme.typography.bodySmall, color = Color(0xFF334155), modifier = Modifier.weight(1f))
                         }
-                        Text(entry.text, style = MaterialTheme.typography.bodySmall, color = Color(0xFF334155), modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -337,6 +376,7 @@ fun GroupLibraryReaderScreen(
                 durationMs = durationMs,
                 onToggle = ::togglePlayback,
                 onStop = ::stopPlayback,
+                onSeek = ::seekToFraction,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -445,10 +485,13 @@ private fun GroupAudioMiniPlayer(
     durationMs: Long,
     onToggle: () -> Unit,
     onStop: () -> Unit,
+    onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    var dragFraction by remember { mutableFloatStateOf(progress) }
+    var dragging by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = Color.White,
@@ -476,7 +519,7 @@ private fun GroupAudioMiniPlayer(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (isPlaying) "Воспроизведение" else "Пауза",
+                        text = "${if (isPlaying) "Воспроизведение" else "Пауза"} · ${formatTimeline(positionMs)} / ${formatTimeline(durationMs)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF64748B),
                     )
@@ -502,11 +545,23 @@ private fun GroupAudioMiniPlayer(
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = Color(0xFF4338CA),
-                trackColor = Color(0xFFE2E8F0),
+            Slider(
+                value = if (dragging) dragFraction else progress,
+                onValueChange = {
+                    dragging = true
+                    dragFraction = it
+                },
+                onValueChangeFinished = {
+                    dragging = false
+                    onSeek(dragFraction)
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth().height(28.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFF4338CA),
+                    activeTrackColor = Color(0xFF4338CA),
+                    inactiveTrackColor = Color(0xFFE2E8F0),
+                ),
             )
         }
     }
