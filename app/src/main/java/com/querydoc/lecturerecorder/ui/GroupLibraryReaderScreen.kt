@@ -8,29 +8,37 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +61,7 @@ import com.querydoc.lecturerecorder.data.remote.GroupLibraryItem
 import com.querydoc.lecturerecorder.config.AppLinks
 import com.querydoc.lecturerecorder.data.remote.SubjectSummary
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,6 +77,10 @@ fun GroupLibraryReaderScreen(
     var audioError by remember(item.id) { mutableStateOf("") }
     var player by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(item.id) { mutableStateOf(false) }
+    var paused by remember(item.id) { mutableStateOf(false) }
+    var positionMs by remember(item.id) { mutableStateOf(0L) }
+    var durationMs by remember(item.id) { mutableStateOf(0L) }
+    var playbackOffsetMs by remember(item.id) { mutableStateOf(0L) }
     var quizSubject by remember(item.id) { mutableStateOf<SubjectSummary?>(null) }
     var quizError by remember(item.id) { mutableStateOf("") }
     var reportOpen by remember(item.id) { mutableStateOf(false) }
@@ -98,6 +111,12 @@ fun GroupLibraryReaderScreen(
             player = null
         }
     }
+    LaunchedEffect(playing, player) {
+        while (playing) {
+            positionMs = (playbackOffsetMs + (player?.currentPosition?.toLong() ?: 0L)).coerceAtLeast(0L)
+            delay(500)
+        }
+    }
     BackHandler { onBack() }
 
     fun playFrom(globalMs: Long) {
@@ -111,8 +130,13 @@ fun GroupLibraryReaderScreen(
             }
         } ?: source.chunks.firstOrNull() ?: return
         val localMs = (globalMs - offset).coerceAtLeast(0L).toInt()
+        val totalMs = source.chunks.sumOf { it.durationMs.coerceAtLeast(1L) }
         player?.release()
         playing = false
+        paused = false
+        playbackOffsetMs = offset
+        durationMs = totalMs
+        positionMs = globalMs.coerceIn(0L, totalMs)
         val next = MediaPlayer()
         player = next
         runCatching {
@@ -121,17 +145,48 @@ fun GroupLibraryReaderScreen(
                 it.seekTo(localMs)
                 it.start()
                 playing = true
+                paused = false
             }
-            next.setOnCompletionListener { playing = false }
+            next.setOnCompletionListener {
+                playing = false
+                paused = false
+                positionMs = durationMs
+            }
             next.setOnErrorListener { _, _, _ ->
                 playing = false
+                paused = false
                 audioError = "Не удалось воспроизвести аудио"
                 true
             }
             next.prepareAsync()
         }.onFailure {
+            playing = false
             audioError = it.message ?: "Не удалось воспроизвести аудио"
         }
+    }
+
+    fun togglePlayback() {
+        if (playing) {
+            player?.pause()
+            playing = false
+            paused = true
+        } else if (paused && player != null) {
+            player?.start()
+            playing = true
+            paused = false
+        } else {
+            playFrom(0L)
+        }
+    }
+
+    fun stopPlayback() {
+        player?.release()
+        player = null
+        playing = false
+        paused = false
+        positionMs = 0L
+        durationMs = 0L
+        playbackOffsetMs = 0L
     }
 
     val activeQuiz = quizSubject
@@ -148,13 +203,14 @@ fun GroupLibraryReaderScreen(
         return
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF4F6FB))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -177,14 +233,24 @@ fun GroupLibraryReaderScreen(
             }
         }
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(bottom = if (playing || paused) 72.dp else 0.dp),
         ) {
             Text(item.title.ifBlank { "Конспект" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+            Text(
+                "Добавил: ${groupUploaderLabel(item)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF64748B),
+                modifier = Modifier.padding(top = 6.dp),
+            )
             Text(
                 "Материал из общей библиотеки группы. Личная копия автора не изменяется.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF64748B),
-                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -228,15 +294,12 @@ fun GroupLibraryReaderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconButton(onClick = {
-                            if (playing) {
-                                player?.pause()
-                                playing = false
-                            } else {
-                                playFrom(0L)
-                            }
-                        }) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = if (playing) "Пауза" else "Слушать", tint = Color(0xFF4338CA))
+                        IconButton(onClick = { togglePlayback() }) {
+                            Icon(
+                                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "Пауза" else "Слушать",
+                                tint = Color(0xFF4338CA),
+                            )
                         }
                         Text(if (source?.chunks.isNullOrEmpty()) "Аудио недоступно" else "Слушать лекцию", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF334155))
                     }
@@ -264,6 +327,18 @@ fun GroupLibraryReaderScreen(
 
             Text("Конспект", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A), modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
             ConspectMarkdown(item.markdownSnapshot.ifBlank { "Конспект пуст." })
+        }
+        }
+        if (playing || paused) {
+            GroupAudioMiniPlayer(
+                title = item.title.ifBlank { "Конспект" },
+                isPlaying = playing,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                onToggle = ::togglePlayback,
+                onStop = ::stopPlayback,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 
@@ -361,6 +436,90 @@ private fun openExternalUrl(context: android.content.Context, url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }
+
+@Composable
+private fun GroupAudioMiniPlayer(
+    title: String,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onToggle: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val duration = durationMs.coerceAtLeast(1L)
+    val progress = (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = Color.White,
+        shadowElevation = 8.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Headphones,
+                    contentDescription = null,
+                    tint = Color(0xFF4338CA),
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (isPlaying) "Воспроизведение" else "Пауза",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                    )
+                }
+                IconButton(
+                    modifier = Modifier.size(36.dp),
+                    onClick = onToggle,
+                ) {
+                    Icon(
+                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Пауза" else "Продолжить",
+                        tint = Color(0xFF0F172A),
+                    )
+                }
+                IconButton(
+                    modifier = Modifier.size(36.dp),
+                    onClick = onStop,
+                ) {
+                    Icon(
+                        Icons.Filled.Stop,
+                        contentDescription = "Остановить",
+                        tint = Color(0xFF475569),
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = Color(0xFF4338CA),
+                trackColor = Color(0xFFE2E8F0),
+            )
+        }
+    }
+}
+
+private fun groupUploaderLabel(item: GroupLibraryItem): String =
+    item.addedByName.ifBlank {
+        when (item.addedByRole) {
+            "owner" -> "Владелец"
+            "teacher" -> "Преподаватель"
+            else -> "Участник"
+        }
+    }
 
 private fun formatTimeline(ms: Long): String {
     val total = (ms.coerceAtLeast(0L) / 1000L).toInt()
