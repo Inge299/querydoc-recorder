@@ -114,6 +114,7 @@ fun SettingsScreen(
     onOpenGroup: (StudyGroupSummary) -> Unit,
     onDeleteAccount: (String, (Boolean, String) -> Unit) -> Unit,
     onBack: () -> Unit,
+    showBack: Boolean = true,
 ) {
     var logoutConfirm by remember { mutableStateOf(false) }
     var changePasswordOpen by remember { mutableStateOf(false) }
@@ -189,8 +190,10 @@ fun SettingsScreen(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Назад", tint = Color(0xFF0F172A))
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Назад", tint = Color(0xFF0F172A))
+                }
             }
             Text(
                 text = "Настройки",

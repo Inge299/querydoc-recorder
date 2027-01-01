@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -308,7 +311,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val showBottomNav = screen == "materials" || screen == "recorder"
+            val showBottomNav = screen == "materials" || screen == "recorder" || screen == "settings"
             val showMiniPlayer = !introVisible && loggedIn &&
                 recorderState.currentPlaybackItemId != null &&
                 !(screen == "reader" && readerOnAudioTab)
@@ -370,11 +373,8 @@ class MainActivity : ComponentActivity() {
                             onOpenConspects = { showMaterials = true; showConspects = true },
                             onRefreshUsage = viewModel::refreshUsage,
                             onOpenPlans = { showPlans = true },
-                            onOpenSettings = { showSettings = true },
                             onOpenImport = { showImportSource = true },
                             onDismissImport = viewModel::clearImportState,
-                            unreadNotifications = unreadNotifications,
-                            onOpenNotifications = { showNotifications = true },
                             onOpenConspect = { readerSession = it },
                             isMinor = isMinor,
                         )
@@ -427,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                     scope.launch { api.logout(); loggedIn = false }
                                 },
                                 onBack = { showSettings = false },
+                                showBack = false,
                             )
                             "support" -> SupportScreen(
                                 api = api,
@@ -541,6 +542,7 @@ class MainActivity : ComponentActivity() {
                             selected = screen == "materials",
                             onClick = {
                                 showMaterials = true
+                                showSettings = false
                                 showConspects = false
                             },
                             icon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
@@ -550,10 +552,28 @@ class MainActivity : ComponentActivity() {
                             selected = screen == "recorder",
                             onClick = {
                                 showMaterials = false
+                                showSettings = false
                                 showConspects = false
                             },
                             icon = { Icon(Icons.Filled.Mic, contentDescription = null) },
                             label = { Text("Запись") },
+                        )
+                        NavigationBarItem(
+                            selected = screen == "settings",
+                            onClick = {
+                                showSettings = true
+                                showConspects = false
+                            },
+                            icon = {
+                                BadgedBox(badge = {
+                                    if (unreadNotifications > 0) {
+                                        Badge { Text(if (unreadNotifications > 99) "99+" else unreadNotifications.toString()) }
+                                    }
+                                }) {
+                                    Icon(Icons.Filled.Settings, contentDescription = null)
+                                }
+                            },
+                            label = { Text("Настройки") },
                         )
                     }
                 }

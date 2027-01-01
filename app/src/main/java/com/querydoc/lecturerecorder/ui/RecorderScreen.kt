@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
@@ -55,7 +54,6 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -125,11 +123,8 @@ fun RecorderScreen(
     onOpenConspects: () -> Unit,
     onRefreshUsage: () -> Unit,
     onOpenPlans: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenImport: () -> Unit,
     onDismissImport: () -> Unit,
-    unreadNotifications: Int,
-    onOpenNotifications: () -> Unit,
     onOpenConspect: (String) -> Unit = {},
     isMinor: Boolean = false,
 ) {
@@ -194,39 +189,6 @@ fun RecorderScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF64748B)
                 )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                NotificationBell(
-                    unread = unreadNotifications,
-                    onClick = onOpenNotifications,
-                    tint = Color(0xFF475569),
-                    modifier = Modifier.size(40.dp),
-                )
-                IconButton(
-                    modifier = Modifier.size(40.dp),
-                    onClick = onOpenPlans,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalanceWallet,
-                        contentDescription = "Тарифы и лимиты",
-                        tint = Color(0xFF475569),
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                IconButton(
-                    modifier = Modifier.size(40.dp),
-                    onClick = onOpenSettings,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "Настройки",
-                        tint = Color(0xFF475569),
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
             }
         }
 
