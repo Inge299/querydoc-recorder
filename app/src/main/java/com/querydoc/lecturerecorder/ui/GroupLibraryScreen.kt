@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,12 +55,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +94,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1381,17 +1389,15 @@ private fun LibraryTab(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Text(
-            "Все материалы группы. Выберите предмет, чтобы раскрыть его материалы. Личная копия остаётся у автора; владелец может удалить любой материал, преподаватель — свой.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GroupMuted,
-            modifier = Modifier.padding(vertical = 6.dp),
-        )
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            placeholder = { Text("Поиск по материалам и предметам") },
+            shape = RoundedCornerShape(14.dp),
+            placeholder = { Text("Поиск по материалам") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = GroupMuted)
+            },
             trailingIcon = if (query.isNotEmpty()) {
                 {
                     IconButton(onClick = { query = "" }) {
@@ -1399,7 +1405,7 @@ private fun LibraryTab(
                     }
                 }
             } else null,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
         )
         if (groupSubjects.isEmpty()) {
             Card(
@@ -1444,82 +1450,116 @@ private fun LibraryTab(
             visibleSubjects.forEach { subject ->
                 val subjectItems = matchingItems.filter { it.groupSubjectId == subject.id }
                 val isOpen = normalizedQuery.isNotBlank() || expanded.contains(subject.id)
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = GroupPaper),
-                ) {
-                    Column {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (normalizedQuery.isBlank()) {
+                                    expanded = if (isOpen) expanded - subject.id else expanded + subject.id
+                                }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .background(Color(0xFFF1F5F9), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                subject.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF1E1B4B),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "Материалов: ${subjectItems.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GroupMuted,
+                            )
+                        }
+                        Icon(
+                            if (isOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (isOpen) "Свернуть предмет" else "Раскрыть предмет",
+                            tint = Color(0xFF64748B),
+                        )
+                    }
+                    if (isOpen) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    if (normalizedQuery.isBlank()) {
-                                        expanded = if (isOpen) expanded - subject.id else expanded + subject.id
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(start = 14.dp)
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Filled.Folder, contentDescription = null, tint = Color(0xFF64748B), modifier = Modifier.size(20.dp))
-                            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(
-                                    subject.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GroupInk,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "Материалов: ${subjectItems.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GroupMuted,
-                                )
-                            }
-                            Icon(
-                                if (isOpen) Icons.Filled.ArrowDropDown else Icons.Filled.ChevronRight,
-                                contentDescription = if (isOpen) "Свернуть предмет" else "Раскрыть предмет",
-                                tint = Color(0xFF94A3B8),
-                                modifier = Modifier.size(20.dp),
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .fillMaxHeight()
+                                    .background(Color(0xFFDDE4FF), RoundedCornerShape(2.dp)),
                             )
-                        }
-                        if (isOpen) {
-                            if (subjectItems.isEmpty()) {
-                                Text(
-                                    "Материалов пока нет. Добавьте материал в этом предмете.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GroupMuted,
-                                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
-                                )
-                            } else {
-                                Column(modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 8.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (subjectItems.isEmpty()) {
+                                    Text(
+                                        "Материалов пока нет. Добавьте материал в этом предмете.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = GroupMuted,
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                    )
+                                } else {
                                     subjectItems.forEach { item ->
+                                        val uploader = item.addedByName.ifBlank {
+                                            when (item.addedByRole) {
+                                                "owner" -> "Владелец"
+                                                "teacher" -> "Преподаватель"
+                                                else -> "Участник"
+                                            }
+                                        }
                                         Card(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(bottom = 6.dp)
+                                                .padding(bottom = 8.dp)
                                                 .clickable { onOpen(item) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = CardDefaults.cardColors(containerColor = GroupPaper),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                            border = BorderStroke(1.dp, Color(0xFFE8ECF3)),
                                         ) {
-                                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(28.dp)
-                                                        .background(Color(0xFFEEF2FF), RoundedCornerShape(8.dp)),
+                                                        .size(32.dp)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(Color(0xFFEEF2FF)),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Icon(Icons.Filled.Description, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(17.dp))
+                                                    Icon(Icons.Filled.Description, contentDescription = null, tint = GroupAccent, modifier = Modifier.size(18.dp))
                                                 }
-                                                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         item.title.ifBlank { "Конспект" },
-                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = GroupInk,
                                                         maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        "Добавил: $uploader",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = GroupMuted,
                                                     )
                                                     if (item.timeline.isNotEmpty()) {
                                                         Text(
@@ -1535,6 +1575,7 @@ private fun LibraryTab(
                                                             Icons.Filled.Delete,
                                                             contentDescription = "Удалить из группы",
                                                             tint = Color(0xFFB91C1C),
+                                                            modifier = Modifier.size(20.dp),
                                                         )
                                                     }
                                                 }
@@ -1558,13 +1599,20 @@ private fun GroupCountsCard(
     teachers: Int,
     students: Int,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = GroupPaper),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF0B1320), Color(0xFF1F3B5A), Color(0xFF4338CA)),
+                ),
+            )
+            .padding(horizontal = 10.dp, vertical = 16.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             GroupCountCell("Предметов", subjects, Modifier.weight(1f))
@@ -1584,12 +1632,12 @@ private fun GroupCountCell(label: String, value: Int, modifier: Modifier = Modif
             value.toString(),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = GroupInk,
+            color = Color.White,
         )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = GroupMuted,
+            color = Color(0xFFCBD5E1),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1709,7 +1757,6 @@ private fun SubjectsTab(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        Icon(Icons.Filled.ChevronRight, contentDescription = "Открыть предмет", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
                     }
                 }
             }

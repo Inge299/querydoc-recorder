@@ -358,6 +358,8 @@ data class GroupLibraryItem(
     val groupSubjectId: String,
     val groupSubjectName: String,
     val addedByUserId: String,
+    val addedByName: String = "",
+    val addedByRole: String = "",
     val sourceSessionId: String,
     val markdownSnapshot: String,
     val timeline: List<GroupTimelineEntry>,
@@ -1514,6 +1516,8 @@ class ApiClient(context: Context) {
                     groupSubjectId = item.optString("groupSubjectId"),
                     groupSubjectName = item.optString("groupSubjectName"),
                     addedByUserId = item.optString("addedByUserId"),
+                    addedByName = item.optString("addedByName"),
+                    addedByRole = item.optString("addedByRole"),
                     sourceSessionId = item.optString("sourceSessionId"),
                     markdownSnapshot = item.optString("markdownSnapshot"),
                     timeline = (0 until (item.optJSONArray("timeline")?.length() ?: 0)).mapNotNull { timelineIndex ->
