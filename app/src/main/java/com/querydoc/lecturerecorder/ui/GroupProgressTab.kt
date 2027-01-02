@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +36,7 @@ import com.querydoc.lecturerecorder.data.remote.ApiClient
 import com.querydoc.lecturerecorder.data.remote.ApiResult
 import com.querydoc.lecturerecorder.data.remote.GroupMemberProgress
 import com.querydoc.lecturerecorder.data.remote.GroupProgress
+import com.querydoc.lecturerecorder.data.remote.GroupSubjectSummary
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,17 +53,39 @@ private val WarnColor = Color(0xFFB45309)
 private val BadColor = Color(0xFFB91C1C)
 
 /**
- * Активность группы: кто как отвечает и какие темы западают.
+ * Люди группы: преподаватели и студенты, их предметы и учебный прогресс.
  *
- * Раньше это была таблица, которую приходилось объяснять. Здесь — карточки:
- * состояние словами, точность, когда студент был активен и слабые темы.
+ * Полный состав доступен владельцу и преподавателям; студент видит только
+ * собственный прогресс, чтобы не раскрывать список других участников.
  */
 @Composable
-fun GroupProgressTab(api: ApiClient, groupId: String) {
+fun GroupProgressTab(
+    api: ApiClient,
+    groupId: String,
+    subjects: List<GroupSubjectSummary> = emptyList(),
+) {
     var progress by remember { mutableStateOf<GroupProgress?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val teacherRows = remember(subjects) {
+        subjects.flatMap { subject ->
+            val rows = if (subject.teachers.isNotEmpty()) {
+                subject.teachers.map { it.userId to it.name }
+            } else if (subject.teacherUserId.isNotBlank()) {
+                listOf(subject.teacherUserId to subject.teacherName)
+            } else {
+                emptyList()
+            }
+            rows.map { (teacherId, teacherName) -> Triple(teacherId, teacherName, subject.name) }
+        }.groupBy { it.first }.map { (teacherId, rows) ->
+            TeacherRoster(
+                id = teacherId,
+                name = rows.firstOrNull()?.second?.ifBlank { "Преподаватель" } ?: "Преподаватель",
+                subjects = rows.map { it.third }.filter { it.isNotBlank() }.distinct(),
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
 
     suspend fun load() {
         loading = true
@@ -102,24 +126,18 @@ fun GroupProgressTab(api: ApiClient, groupId: String) {
 
             else -> {
                 val data = progress
-                if (data == null || data.members.isEmpty()) {
+                if (data == null) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            "Пока нечего показать",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ProgressInk,
-                        )
-                        Text(
-                            "Студенты ещё не проходили проверки в этой группе. Как только пройдут — здесь появится, кто как отвечает.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ProgressMuted,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+                        Text("Нет данных о составе группы", color = ProgressMuted, style = MaterialTheme.typography.bodyMedium)
+                        Button(
+                            onClick = { scope.launch { load() } },
+                            modifier = Modifier.padding(top = 12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ProgressAccent),
+                        ) { Text("Повторить") }
                     }
                 } else {
                     LazyColumn(
@@ -130,11 +148,117 @@ fun GroupProgressTab(api: ApiClient, groupId: String) {
                         item {
                             SummaryRow(data)
                         }
-                        items(data.members, key = { it.id }) { member ->
-                            MemberCard(member)
+                        item {
+                            RosterSectionHeader("Преподаватели", teacherRows.size)
+                        }
+                        if (teacherRows.isEmpty()) {
+                            item {
+                                EmptyRoster("Преподаватели не назначены. Добавьте их в разделе «Предметы».")
+                            }
+                        } else {
+                            items(teacherRows, key = { "teacher_${it.id}" }) { teacher ->
+                                TeacherRosterCard(teacher)
+                            }
+                        }
+                        item {
+                            RosterSectionHeader("Студенты", data.members.size)
+                        }
+                        if (data.members.isEmpty()) {
+                            item {
+                                EmptyRoster("Студентов пока нет. Они появятся после входа по коду или QR.")
+                            }
+                        } else {
+                            items(data.members, key = { "member_${it.id}" }) { member ->
+                                MemberCard(member)
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private data class TeacherRoster(
+    val id: String,
+    val name: String,
+    val subjects: List<String>,
+)
+
+@Composable
+private fun RosterSectionHeader(title: String, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = ProgressInk,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = ProgressMuted,
+        )
+    }
+}
+
+@Composable
+private fun EmptyRoster(message: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = ProgressPaper),
+    ) {
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = ProgressMuted,
+            modifier = Modifier.padding(14.dp),
+        )
+    }
+}
+
+@Composable
+private fun TeacherRosterCard(teacher: TeacherRoster) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = ProgressPaper),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(Color(0xFFEEF2FF), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    teacher.name.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ProgressAccent,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    teacher.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ProgressInk,
+                )
+                Text(
+                    if (teacher.subjects.isEmpty()) "Предмет не указан" else "Ведёт: ${teacher.subjects.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ProgressMuted,
+                )
             }
         }
     }

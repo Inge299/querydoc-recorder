@@ -364,7 +364,7 @@ fun GroupLibraryScreen(
                 TabPill("Прогресс", tab == "personal", Modifier.weight(1f)) { tab = "personal" }
             }
             if (isOwner || group.role == "teacher") {
-                TabPill("Активность", tab == "progress", Modifier.weight(1f)) { tab = "progress" }
+                TabPill("Люди", tab == "progress", Modifier.weight(1f)) { tab = "progress" }
             }
         }
 
@@ -410,7 +410,7 @@ fun GroupLibraryScreen(
         } else if (tab == "personal") {
             GroupPersonalProgressTab(api = api, groupId = group.id)
         } else if (tab == "progress") {
-            GroupProgressTab(api = api, groupId = group.id)
+            GroupProgressTab(api = api, groupId = group.id, subjects = groupSubjects)
         } else {
             SubjectsTab(
                 subjects = groupSubjects,
